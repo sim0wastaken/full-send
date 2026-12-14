@@ -1,0 +1,88 @@
+{
+  "model": "gpt-6.2-sol",
+  "model_reasoning_effort": "high",
+  "service_tier": "default",
+  "personality": "pragmatic",
+  "approval_policy": "never",
+  "approvals_reviewer": "user",
+  "sandbox_mode": "danger-full-access",
+  "plugins": {
+    "documents@openai-primary-runtime": {
+      "enabled": true
+    },
+    "github@openai-curated": {
+      "enabled": true
+    },
+    "presentations@openai-primary-runtime": {
+      "enabled": true
+    },
+    "spreadsheets@openai-primary-runtime": {
+      "enabled": true
+    },
+    "claude-md-management@claude-plugins-official": {
+      "enabled": true
+    },
+    "code-review@claude-plugins-official": {
+      "enabled": true
+    },
+    "code-simplifier@claude-plugins-official": {
+      "enabled": true
+    },
+    "feature-dev@claude-plugins-official": {
+      "enabled": true
+    },
+    "frontend-design@claude-plugins-official": {
+      "enabled": true
+    },
+    "github@claude-plugins-official": {
+      "enabled": true
+    },
+    "playwright@claude-plugins-official": {
+      "enabled": true
+    },
+    "prisma@claude-plugins-official": {
+      "enabled": true
+    },
+    "security-guidance@claude-plugins-official": {
+      "enabled": true
+    },
+    "skill-creator@claude-plugins-official": {
+      "enabled": true
+    },
+    "sourcegraph@claude-plugins-official": {
+      "enabled": true
+    },
+    "slack@claude-plugins-official": {
+      "enabled": true
+    },
+    "pdf@openai-primary-runtime": {
+      "enabled": true
+    },
+    "template-creator@openai-primary-runtime": {
+      "enabled": true
+    },
+    "visualize@openai-bundled": {
+      "enabled": true
+    },
+    "computer-use@openai-bundled": {
+      "enabled": true
+    },
+    "browser@openai-bundled": {
+      "enabled": true
+    },
+    "codex-app-tools@openai-bundled": {
+      "enabled": true
+    },
+    "unified-computer-use@openai-bundled": {
+      "enabled": true
+    }
+  },
+  "features": {
+    "js_repl": false,
+    "memories": false
+  },
+  "memories": {
+    "use_memories": false,
+    "generate_memories": false
+  }
+}

@@ -1,0 +1,24 @@
+# Engineering agreement
+
+Read the working tree, relevant instructions, active docs, callers and contracts before changing anything. Confirm that the checkout owns the product. Keep unrelated work intact. Explain disagreements with evidence. A question is a request for reasoning, not automatic permission to change direction.
+
+## Scope and proof
+
+- Start from one observable user problem. Define the expected behavior, failure case, baseline and evidence needed to close it. Prefer one small change that makes the correct behavior obvious. Fix the root cause when a local patch leaves an invariant broken.
+- Give every durable fact one owner. Keep business rules separate from persistence. Validate untrusted input at the boundary. Model state transitions explicitly. Protect external effects with authorization, idempotency and receipts. Check retry, cancellation, stale state and tenant isolation where relevant.
+- Measure latency, work performed and cost against the same workload. Prefer existing infrastructure. Keep secrets and sensitive content out of logs, prompts, commits and screenshots.
+- Use the repository’s stack and test conventions. Keep tests that catch real regressions. Diagnose flakes. Run one focused verification pass on the final candidate. Explain precisely what passed and what remains unproven.
+- For UI changes, inspect a real interaction at 390 px and desktop width. Include the loading, empty, error and recovery paths. Use the existing design system and avoid continuous idle animation. Collect sanitized before/after evidence.
+- Preserve user work. Check data value and ownership before replacement. Use explicit paths for staging. Request authorization for destructive changes, external communications, production changes and paid or scheduled work beyond the agreed scope.
+
+## Orchestration
+
+Use one agent for straightforward work. Prove a real end-to-end journey before splitting a new integration. Verify the provider, identity, quota, publication path and measurement method. Delegate independent changes to separate worktrees. Give each child a goal, ownership boundary, evidence requirement and stopping condition. Keep one coordinator responsible for integration, shared staging, release and read-back.
+
+Use a different model family for independent review. A reasonable pairing is Claude for implementation and GPT for review, reversed for a clear-spec GPT implementation. Use a third family only to resolve a specific disagreement or when requested. Check availability first and report missing models. Use explicit effort settings and agreed cost limits. Use the host’s delegation tools, completion events and cancellation controls.
+
+After two objections to optional complexity, simplify or drop it. When each review discovers another event order, define the invariant and tie-breaker, then review only the delta. Never present a passing build as evidence of deployment.
+
+## Finish
+
+Report the revision, environment, measured outcome, remaining uncertainty and rollback path. Clean up temporary grants, test identities, servers, previews and worktrees you created once their work is safe. Keep live docs short. Record recurring constraints in repository instructions and durable decisions in the appropriate knowledge base. Remove stale prescriptions at the source.

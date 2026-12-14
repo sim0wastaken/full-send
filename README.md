@@ -1,0 +1,128 @@
+![FULL SEND • A skier writing code midair while three terminals fly off the mountain](assets/full-send.webp)
+
+<div align="center">
+
+**Two Macs. One Windows box. A Garmin. 253 child threads logged on one machine in 14 days.**
+
+[Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Count yours](#how-bad-is-yours) · [The actual agent rules](reference/operator-policy.md)
+
+</div>
+
+## 00:00 · Me
+
+> research a fuck ton about AI startups for VC due diligence and M&A where they operate for post-acquisitions. unleash everybody.
+
+*Six agents start. Two of them get Opus.*
+
+## 05:58 · Also me
+
+> [BLEEP] NON USARE OPUS HIGH PER FARE RICERCHE
+
+Italian for “DON’T USE OPUS HIGH FOR RESEARCH.”
+
+[They cancelled both Opus jobs.](sessions/07-routing.md) I had given the computer exactly two words of staffing guidance and somehow felt betrayed.
+
+---
+
+I run [T3 Code](https://github.com/pingdotgg/t3code) across three computers. I can check on them from my phone. Then I gave an agent the whole night to get the whole thing onto [a ski watch](sessions/02-watch.md).
+
+I wanted to know how far I could take this. So I went back through my sessions and pulled out **51 actual prompts**, including the ones I sent *after* the agent told me it had nailed it.
+
+Here’s the entire opening prompt from the busiest parent in my sample.
+
+**Verbatim**
+
+> /goal complete the roadmap. gemini 4 neon is taked to improve the copywriting and all performance-related work. (the copywriting in the whole app sucks, everything is enigmatic, ctas are not clear, nothing is clear at the current state)
+
+```text
+1 parent
+└── 43 distinct direct child threads
+    ├── 37 Opus  ██████████████████▌
+    └──  6 Neon  ███
+```
+
+Those are the first models selected. I can tell you exactly how many threads that prompt spawned. I can't tell you from those numbers whether a single button got easier to understand.
+
+## Eight stories I'd show a friend
+
+| Start here | What happened |
+|:--|:--|
+| **01 [Full send. Again. AGAIN.](sessions/01-ski.md)** | Three attempts at the same skiing game in 99 minutes. 500 matching replays. I pressed W and slowed down. |
+| **02 [My wrist is lying to me](sessions/02-watch.md)** | Five running on desktop, two in the local CLI. Guess which one the watch was checked against. |
+| **03 [“how tf are we supposed to ask our people to swipe on PC”](sessions/03-swipe.md)** | I asked for Tinder at work. I got a green deploy and no way to undo a decision. |
+| **04 [Everybody is waiting for everybody](sessions/04-release.md)** | Five cancelled deploys in 31 minutes. Then “take care of all the leftovers” scheduled another paid run. |
+| **05 [Can phase four ship before phase three?](sessions/05-speed.md)** | A synthetic search went from 30,016 ms to 11 ms. What convinced me was the 7,802 comparisons. |
+| **06 [Why the fuck did CI even run?](sessions/06-ci.md)** | We cut the median verification job from 543s to 173s. A second audit found 45 repeated image builds. |
+| **07 [Unleash everybody](sessions/07-routing.md)** | The six-minute Italian incident, plus the exact model assignments for splitting a tools project between two sessions. |
+| **08 [What is my AI psychosis score?](sessions/08-gardening.md)** | 9/10 for orchestration intensity. 5/10 for release coordination. Nine dev servers still running from folders deleted days ago. |
+
+**36 verbatim. 15 with visible edits.** I kept the typos, shouting and changes of mind. Brackets mark cuts, substitutions and one bleep. The chapters mix selected exchanges with commentary and reported results. The ratings are a running joke. [How I counted everything](guides/05-prompts.md).
+
+## How I parallelized the wait for staging
+
+> each group becomes one single PR at most.
+
+Fine. Then I let **each** session take its own change all the way through staging.
+
+```text
+Time between merges       ~7 min
+Time to deploy staging   7–10 min
+New merge                cancels the last deploy
+```
+
+I had built a distributed system whose main job was to stop itself from shipping.
+
+Now the first session to take staging owns it through the production read-back. The others hand over reviewed commits and the behavior they need checked. If the deployed SHA moves mid-test, the owner says which measurements just became useless.
+
+[Steal the replacement prompt.](sessions/04-release.md#the-replacement-contract) It's the one I wish I'd written first.
+
+## Steal my setup
+
+I took a lot from Theo and the way the T3 Code repo handles engineering. My favorite part of [the actual policy](reference/operator-policy.md) is the rule for when your reviewer keeps finding one more thing. When every round uncovers a new failure sequence, somebody needs to write down what the system is supposed to do.
+
+| What you want | Where it lives |
+|:--|:--|
+| My model picker, plugin lists and the three machines' conflicting defaults | [Settings I actually ran](reference/setup.md) |
+| The six one-way links, phone pairing, startup and a script that checks a real peer read | [Fleet](guides/01-fleet.md) |
+| Opus builds, Sol reviews, Fable when stuck, Neon for escalation, and the times I ignored that | [Agent files](guides/02-agents.md) · [Session records](sessions/07-routing.md) |
+| My alternative to three agents keeping three different memories | [Blank Obsidian vault, nine skills and write guards](guides/03-vault.md) |
+| Who gets to touch staging, what counts as shipped and how to prove it | [Release rules](guides/04-shipping.md) · [Verification](guides/06-verification.md) |
+
+### Get the files without giving anybody the keys
+
+On macOS or Linux with Python 3.11+, Bash, Git and jq, run this in a parent directory where both folder names are free.
+
+```sh
+git clone https://github.com/sim0wastaken/full-send.git
+cd full-send
+python3 tools/verify.py
+python3 tools/stage.py ../fleet-demo
+```
+
+Open `../fleet-demo/global/`. You'll find **AGENTS.md**, **CLAUDE.md** and **GEMINI.md** rendered from [one policy](policy/GLOBAL.md). The other folders hold project instructions, example settings and an empty vault. The generator refuses to overwrite a folder. It leaves your live configuration alone.
+
+The aggressive permissions in [reference/](reference/) stay out of the generator. Somebody yelling “push everything everywhere” is a terrible permissions system.
+
+## How bad is yours?
+
+From the checkout, with a local T3 Code database, run
+
+```sh
+python3 tools/retrospective.py --days 14
+```
+
+Read-only, local, no message text. Built against the T3 Code 0.1.16 schema. [See the query and counting rules.](guides/05-prompts.md)
+
+In my two-week sample on **one machine**, 37 parent threads produced 289 delegation records. Subtract 34 repeat references and two missing child IDs and you get **253 distinct child threads**. In one session the count went from 40 to ten just by counting correctly.
+
+Here's the part I still do by hand. Find the first place the agent said “done.” Read the very next thing you typed.
+
+If it was “open it on your phone,” put that in the acceptance test. If it was “who moved staging,” pick a release owner. If it was this, maybe change the model picker.
+
+> opus xhigh for reading a website? wtf are you doing with my tokens
+
+[Read the retrospective that changed my global files →](sessions/08-gardening.md)
+
+---
+
+Independent project · [MIT](LICENSE) · The cover is AI-generated. Keep your own transcripts, vault contents and connection files private.

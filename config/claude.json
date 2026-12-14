@@ -1,0 +1,9 @@
+{
+  "model": "opus",
+  "effortLevel": "high",
+  "autoMemoryEnabled": false,
+  "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+  "autoCompactEnabled": true,
+  "tui": "fullscreen",
+  "permissions": {"defaultMode": "default"}
+}

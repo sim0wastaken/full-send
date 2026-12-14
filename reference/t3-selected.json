@@ -1,0 +1,98 @@
+{
+  "providerModelPreferences": {
+    "codex": {
+      "hiddenModels": [
+        "gpt-5.6-sol",
+        "gpt-5.6-luna",
+        "gpt-5.6-terra",
+        "gpt-6.1-terra",
+        "gpt-6-sol",
+        "gpt-6-astra",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol"
+      ],
+      "modelOrder": []
+    },
+    "claudeAgent": {
+      "hiddenModels": [
+        "claude-opus-5",
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+        "claude-sonnet-5",
+        "claude-opus-4-5",
+        "claude-opus-4-6",
+        "claude-opus-4-7",
+        "claude-opus-4-8",
+        "claude-fable-5",
+        "claude-fable-5-1"
+      ],
+      "modelOrder": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-opus-4-5",
+        "claude-sonnet-5",
+        "claude-haiku-5-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-4-5"
+      ]
+    },
+    "grok": {
+      "hiddenModels": [
+        "grok-4.5"
+      ],
+      "modelOrder": []
+    },
+    "antigravity": {
+      "hiddenModels": [
+        "gpt-oss-120b-medium",
+        "claude-sonnet-5-5",
+        "gemini-3.8-flash",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-argon",
+        "gemini-4-hydrogen",
+        "gemini-4-argon",
+        "gemini-4-carbon"
+      ],
+      "modelOrder": []
+    }
+  },
+  "storageCleanup": {
+    "worktreeAfterDays": 10,
+    "worktreeOnMerge": true,
+    "worktreeOnDelete": true
+  },
+  "fastWorktreeCheckout": true,
+  "defaultAutoPull": true,
+  "enableAgentDeviceAccess": true,
+  "enableDeviceSupport": true,
+  "idleCompaction": "onReturn",
+  "mcpGatewayEnabled": true,
+  "providerInstances": {
+    "grok": {
+      "driver": "grok",
+      "displayName": "Grok Build (legacy ACP)",
+      "enabled": true
+    },
+    "antigravity": {
+      "driver": "antigravity",
+      "displayName": "Antigravity",
+      "enabled": true,
+      "usageAccess": "allowed"
+    },
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "usageAccess": "allowed"
+    },
+    "codex": {
+      "driver": "codex",
+      "usageAccess": "allowed"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "fastWorktreeCheckout": true,
+  "idleCompaction": "onReturn",
+  "defaultAutoPull": true,
+  "mcpGatewayEnabled": true
+}

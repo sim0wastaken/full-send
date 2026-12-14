@@ -1,0 +1,33 @@
+{
+  "notificationMode": "notifications-and-sound",
+  "diffColorScheme": "red-green",
+  "chatWidth": "comfortable",
+  "htmlPreviewWidth": "chat",
+  "effortDisplay": "label",
+  "loadBalancingEnabled": false,
+  "panelAnimationDurationMs": 0,
+  "browserDefaultViewport": {
+    "_tag": "fill"
+  },
+  "browserRecordingFrameRate": 30,
+  "browserRecordingShowKeyPresses": false,
+  "browserRecordingShowMousePresses": false,
+  "confirmThreadDelete": true,
+  "confirmTerminalClose": true,
+  "diffFilesCollapsed": true,
+  "diffIgnoreWhitespace": true,
+  "diffLayout": "stacked",
+  "sendShortcut": "enter",
+  "followUpBehavior": "steer",
+  "proactivePanelsEnabled": false,
+  "showSkillsInSlashMenu": true,
+  "toolCallVisibility": "showAll",
+  "sidebarWorkingShelfEnabled": true,
+  "sidebarProjectGroupingMode": "repository",
+  "sidebarThreadSortOrder": "updated_at",
+  "speechLanguage": "auto",
+  "speechStreaming": true,
+  "speechSilenceFiltering": true,
+  "speechRemoveFillerWords": true,
+  "wordWrap": true
+}

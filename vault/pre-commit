@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Git pre-commit guard: raw/ is append-only (vault rule).
+#
+# Allows, under raw/:
+#   - new files (A, and copies C)
+#   - an unchanged move into raw/_archive/ (R100 with the new path under raw/_archive/)
+# Rejects, under raw/:
+#   - modifications (M), deletions (D), type changes (T)
+#   - renames that change content or that do not land in raw/_archive/
+#
+# Defense in depth only. It runs for any agent or human that commits through git,
+# which covers Codex edits the agent-side write hook cannot parse. It is not
+# file-level immutability: `git commit --no-verify` skips it, and it does not stop
+# an uncommitted edit on disk.
+#
+# Install (once per clone): ln -s ../../.githooks/pre-commit .git/hooks/pre-commit
+
+set -eu
+set -o pipefail
+
+violations=""
+add() { violations="${violations}  $1"$'\n'; }
+
+# -z output: "<status>\0<path>\0" or, for R/C, "<status>\0<old>\0<new>\0".
+while IFS= read -r -d '' status; do
+  IFS= read -r -d '' path
+  case "$status" in
+    R*|C*)
+      IFS= read -r -d '' new
+      case "$path" in
+        raw/*)
+          if [ "${status#C}" != "$status" ]; then
+            :   # a copy leaves the original in place: an add for raw/
+          elif [ "$status" = "R100" ] && [ "${new#raw/_archive/}" != "$new" ]; then
+            :   # unchanged move into the archive: the documented exception
+          else
+            add "$status $path -> $new (raw files may only move unchanged into raw/_archive/)"
+          fi
+          ;;
+      esac
+      ;;
+    M|D|T)
+      case "$path" in
+        raw/*) add "$status $path" ;;
+      esac
+      ;;
+  esac
+done < <(git diff --cached --name-status -z -M)
+
+if [ -n "$violations" ]; then
+  {
+    echo "pre-commit: raw/ is append-only (vault rule). Refused:"
+    printf '%s' "$violations"
+    echo "Capture a new file instead, or move a wrong file unchanged to raw/_archive/."
+    echo "Unstage with: git restore --staged <path>"
+  } >&2
+  exit 1
+fi
+exit 0

@@ -1,0 +1,66 @@
+{
+  "env": {
+    "ENABLE_COMMIT_REVIEW": "0",
+    "MAX_STOP_HOOK_FIRINGS": "1",
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
+  },
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "model": "opus",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": []
+  },
+  "enabledPlugins": {
+    "context7@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true,
+    "code-review@claude-plugins-official": true,
+    "feature-dev@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": true,
+    "claude-md-management@claude-plugins-official": false,
+    "playwright@claude-plugins-official": true,
+    "chrome-devtools-mcp@claude-plugins-official": true,
+    "github@claude-plugins-official": false,
+    "skill-creator@claude-plugins-official": false,
+    "security-guidance@claude-code-plugins": false,
+    "prisma@claude-plugins-official": false,
+    "supabase@claude-plugins-official": true,
+    "vercel@claude-plugins-official": false,
+    "sentry@claude-plugins-official": true,
+    "sentry-cli@claude-plugins-official": true,
+    "posthog@claude-plugins-official": false,
+    "twilio-developer-kit@claude-plugins-official": false,
+    "resend@claude-plugins-official": true
+  },
+  "effortLevel": "high",
+  "modelSettings": {
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    }
+  },
+  "promptSuggestionEnabled": false,
+  "tui": "fullscreen",
+  "skipDangerousModePermissionPrompt": true,
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark-ansi",
+  "editorMode": "normal",
+  "verbose": false,
+  "autoCompactEnabled": true,
+  "autoMemoryEnabled": false,
+  "agentPushNotifEnabled": true,
+  "skipAutoPermissionPrompt": true
+}
