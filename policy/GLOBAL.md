@@ -15,7 +15,11 @@ Read the working tree, relevant instructions, active docs, callers and contracts
 
 Use one agent for straightforward work. Prove a real end-to-end journey before splitting a new integration. Verify the provider, identity, quota, publication path and measurement method. Delegate independent changes to separate worktrees. Give each child a goal, ownership boundary, evidence requirement and stopping condition. Keep one coordinator responsible for integration, shared staging, release and read-back.
 
-Use a different model family for independent review. A reasonable pairing is Claude for implementation and GPT for review, reversed for a clear-spec GPT implementation. Use a third family only to resolve a specific disagreement or when requested. Check availability first and report missing models. Use explicit effort settings and agreed cost limits. Use the host’s delegation tools, completion events and cancellation controls.
+Default to GPT-6.3 Astra. Use Gemini 4 Neon frequently, especially for performance work and copywriting. Bring in Opus or Fable for implementation, architectural decisions and second opinions. When Neon proves a result with an oversized diff, give Astra and Opus, or Fable, the working approach and measurements. Keep one editor. Preserve the result and trim the change.
+
+Use a fresh Astra, Neon, Opus or Fable session for verification when useful. A separate Astra session may check Astra's work. Give the reviewer a specific claim and candidate revision. Require a concrete failure to expand the fix. Stop once the claim is verified. GPT-6.1 Sol and GPT-6.2 Sol are rare exceptions by request. Use no other GPT models.
+
+Check availability first and report missing models. Use explicit effort settings and agreed cost limits. Use the host’s delegation tools, completion events and cancellation controls.
 
 After two objections to optional complexity, simplify or drop it. When each review discovers another event order, define the invariant and tie-breaker, then review only the delta. Never present a passing build as evidence of deployment.
 
