@@ -1,5 +1,7 @@
 # 07 / “unleash everybody” lasted six minutes
 
+These are older exchanges. [Here’s who I give the work to now.](../README.md#what-i-actually-use-now)
+
 ## Research session
 
 **Verbatim**

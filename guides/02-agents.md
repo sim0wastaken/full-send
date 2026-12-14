@@ -25,7 +25,28 @@ Treat each file as a partial example. Back up the current version, close the rel
 
 ## Route by task
 
-The [working policy](../reference/operator-policy.md) assigns most coding and UI to Opus 5.5 and independent review to GPT-6.2 Sol. Reverse the pair for clear-spec GPT implementation. Fable 5.2 is reserved for orchestration or a genuine deadlock, with Gemini 4 Neon available for escalation or an explicit request. That is the policy at one point in time. The [real routing prompts](../sessions/07-routing.md) show how it changed. The [performance session](../sessions/05-speed.md) used Neon as the parent.
+[What I use now](../README.md#what-i-actually-use-now) is the default in the [starter policy](../policy/GLOBAL.md#orchestration). The [original policy](../reference/operator-policy.md) and [old prompts](../sessions/07-routing.md) explain why you'll still see Sol reviewing Opus in the archive.
+
+| Pick | Job |
+|---|---|
+| GPT-6.3 Astra (`gpt-6.3-astra`) | Start here. Own the task, implement it, or check a specific claim in a fresh session. |
+| Gemini 4 Neon (`gemini-4-neon`) | Daily driver alongside Astra. First pick for profiling, performance work and copywriting. |
+| Opus 5.5 or Fable 5.2 | Implement, challenge an architectural decision, trim a working solution or give a second opinion. |
+| GPT-6.1 Sol or GPT-6.2 Sol | Rare exceptions by request. Keep other GPT models out of rotation. |
+
+The [Codex example](../config/codex.toml) sets the CLI default. Select Astra in T3 separately. Follow the model limits in the policy even if the picker lets you select other models.
+
+### When Neon proves it works and the diff is huge
+
+Hand Astra and Opus, or Fable, the working diff, the original reproduction and the same benchmark. Give one session the edits. Here's a reusable brief written for this guide.
+
+> keep the result. how much of this diff can we delete and still hit the same number? show me the smallest version that returns the same rows, including duplicates. same dataset, same warm or cold state. tell me what got slower if anything did.
+
+For [the search example](../sessions/05-speed.md), that means checking both the latency and the paired result sets. A smaller diff that silently drops a row loses.
+
+### When a review starts turning into a second project
+
+Give a fresh Astra, Neon, Opus or Fable session the candidate revision and one claim to try to break. A separate Astra session can verify Astra's work. Ask for the failing input, the expected result and the observed result. Fix real failures and recheck the change. If the reviewer can't break the claim, stop. A suggestion about a neighboring system can wait for its own decision.
 
 Check the live provider catalog before each assignment. If the requested model is missing, disclose it before changing models. Confirm scope and budget. Never infer permission to run a paid scheduled task from an instruction to complete a current task.
 

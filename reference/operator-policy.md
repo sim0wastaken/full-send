@@ -1,6 +1,6 @@
 # The working policy, with the introduction removed
 
-This is a historical reference. The biographical opening is omitted and two references to the operator are replaced in brackets. The text below includes the actual autonomy, model, review and publishing rules used on the coordinator. Some of these permissions are substantial. Reading the file is not authorization to act. The starter generator uses a separate, more conservative policy.
+This is a historical reference. The [current model choices](../guides/02-agents.md#route-by-task) supersede the routing and review rules below. The biographical opening is omitted and two references to the operator are replaced in brackets. The text below includes the actual autonomy, model, review and publishing rules used on the coordinator. Some of these permissions are substantial. Reading the file is not authorization to act. The starter generator uses a separate, more conservative policy.
 
 ---
 

@@ -1,5 +1,7 @@
 # The settings behind “full send”
 
+This captures the original fleet. For the current Astra and Neon workflow, see [model routing](../guides/02-agents.md#route-by-task).
+
 I can type “how well did phase 4 do?” because the current thread already has the roadmap, the workspace, the evidence and the open arguments. If you paste that prompt into a blank chat you get exactly what you deserve.
 
 ## The machines did different jobs
@@ -46,6 +48,6 @@ The source formula was `provider adapter + shared policy`, rendered into each ha
 - **Zero panel animation, repository grouping, collapsed stacked diffs.** The coordinator ignored whitespace in its default diff view. Review whitespace-sensitive changes in Git.
 - **Worktree cleanup on merge, deletion and after ten days.** This didn't prevent nine orphaned dev servers. Track the process that owns the port as well as the checkout.
 
-## What I'd copy first
+## What I'd copy first today
 
-Copy the [first real journey and one release owner rules](operator-policy.md). Then move one genuine review to a different model family. Keep the candidate SHA fixed and ask the reviewer to break a specific invariant. Add the remote worker only after that loop works. It is remarkably easy to scale the number of people waiting for staging.
+Copy the [first real journey and one release owner rules](operator-policy.md). Then hand one concrete claim to a fresh reviewer. Keep the candidate SHA fixed and ask the reviewer to break a specific invariant. Add the remote worker only after that loop works. It is remarkably easy to scale the number of people waiting for staging.

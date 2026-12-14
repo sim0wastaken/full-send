@@ -4,7 +4,7 @@
 
 **Two Macs. One Windows box. A Garmin. 253 child threads logged on one machine in 14 days.**
 
-[Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Count yours](#how-bad-is-yours) · [The actual agent rules](reference/operator-policy.md)
+[Models I use](#what-i-actually-use-now) · [Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Count yours](#how-bad-is-yours) · [Starter rules](policy/GLOBAL.md)
 
 </div>
 
@@ -43,6 +43,20 @@ Here’s the entire opening prompt from the busiest parent in my sample.
 
 Those are the first models selected. I can tell you exactly how many threads that prompt spawned. I can't tell you from those numbers whether a single button got easier to understand.
 
+## What I actually use now
+
+**GPT-6.3 Astra and Gemini 4 Neon do pretty much everything.** I open Astra by default. It's basically the only GPT I use anymore. I could give you a whole framework for why but honestly it's just so fucking nice to work with.
+
+I give Neon the two jobs where I get the pickiest. Make [this interaction fast](sessions/05-speed.md). Make it obvious what the hell happens when I click this button. It's excellent at both performance work and copywriting.
+
+My favorite handoff lately is when Neon makes something ridiculously fast and the diff is ridiculous too. I give **Astra and Opus**, or **Fable**, the working version and the benchmark. Sometimes Opus or Fable just need to see that the thing is possible. Once they've seen it work they can figure out how little code it actually takes.
+
+I still bring Opus and Fable in to implement things, argue about architecture or give me a second opinion. For verification I'll grab a fresh Astra subagent, Neon, Opus or Fable. Yes, sometimes Astra checks Astra.
+
+I used to have **GPT-6.2 Sol** review everything. Lately I'd ask it to check a fix and come back to find the other models three audits deep, fixing things nobody asked for. I was spending more time getting everyone back in scope than shipping the thing. 6.1 Sol and 6.2 Sol are the only other GPTs I still allow, and I barely use either.
+
+[The handoff I use now](guides/02-agents.md#route-by-task) · [The old rules that explain the prompts below](reference/operator-policy.md)
+
 ## Eight stories I'd show a friend
 
 | Start here | What happened |
@@ -78,13 +92,13 @@ Now the first session to take staging owns it through the production read-back. 
 
 ## Steal my setup
 
-I took a lot from Theo and the way the T3 Code repo handles engineering. My favorite part of [the actual policy](reference/operator-policy.md) is the rule for when your reviewer keeps finding one more thing. When every round uncovers a new failure sequence, somebody needs to write down what the system is supposed to do.
+I took a lot from Theo and the way the T3 Code repo handles engineering. My favorite part of [the original policy](reference/operator-policy.md) is the rule for when your reviewer keeps finding one more thing. When every round uncovers a new failure sequence, somebody needs to write down what the system is supposed to do.
 
 | What you want | Where it lives |
 |:--|:--|
 | My model picker, plugin lists and the three machines' conflicting defaults | [Settings I actually ran](reference/setup.md) |
 | The six one-way links, phone pairing, startup and a script that checks a real peer read | [Fleet](guides/01-fleet.md) |
-| Opus builds, Sol reviews, Fable when stuck, Neon for escalation, and the times I ignored that | [Agent files](guides/02-agents.md) · [Session records](sessions/07-routing.md) |
+| Astra by default, Neon for speed and copy, Opus and Fable for implementation and second opinions | [Agent files](guides/02-agents.md) · [Session records](sessions/07-routing.md) |
 | My alternative to three agents keeping three different memories | [Blank Obsidian vault, nine skills and write guards](guides/03-vault.md) |
 | Who gets to touch staging, what counts as shipped and how to prove it | [Release rules](guides/04-shipping.md) · [Verification](guides/06-verification.md) |
 
