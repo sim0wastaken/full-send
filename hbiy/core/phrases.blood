@@ -191,3 +191,155 @@ pub fn is_read_tool(name: [u8]) -> bool {
     }
     false
 }
+
+/// Executable names that directly run a local test suite, typecheck, linter or build gate.
+const GATE_BINS: [str; 10] = ["pytest", "vitest", "jest", "mocha", "playwright", "tsc", "eslint", "ruff", "mypy", "pyright"]
+const PKG_MANAGERS: [str; 4] = ["npm", "pnpm", "yarn", "bun"]
+const PKG_GATES: [str; 5] = ["test", "check", "lint", "typecheck", "build"]
+const CARGO_GATES: [str; 4] = ["test", "check", "clippy", "nextest"]
+const BLOOD_GATES: [str; 2] = ["test", "check"]
+
+@derive(Copy)
+pub struct Checks { pub gate: bool = false, pub poll: bool = false }
+
+@derive(Copy)
+priv enum Position { Bin, Runner, Uv, Package, Script, Cargo, Blood, Go, Sleep, Gh, Pr, Checks, Run, Done }
+
+priv fn one_of(word: [u8], list: [str]) -> bool {
+    for item in list {
+        if word.eq(item) { return true }
+    }
+    false
+}
+
+priv fn assignment(word: [u8]) -> bool {
+    for i in 0..word.len() {
+        let c = word[i]
+        if c == '=' { return i > 0 }
+        if c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { continue }
+        if i == 0 || c < '0' || c > '9' { return false }
+    }
+    false
+}
+
+priv fn executable(word: [u8]) -> [u8] from { word } {
+    let i = word.len()
+    while i > 0 && word[i - 1] != '/' { i -= 1 }
+    word[i..word.len()]
+}
+
+/// Once a command is identified, its ordinary arguments cannot start another command.
+priv fn argument(pos: Position, word: [u8], mut found: Checks) -> Position {
+    match pos {
+        .Bin | .Runner => {
+            if pos is .Runner && word.starts_with("-") { return .Runner }
+            if assignment(word) { return .Bin }
+            let bin = executable(word)
+            if bin.eq("env") || bin.eq("rtk") { return .Bin }
+            if bin.eq("npx") || bin.eq("pnpx") || bin.eq("bunx") { return .Runner }
+            if bin.eq("uv") { return .Uv }
+            if one_of(bin, PKG_MANAGERS) { return .Package }
+            if bin.eq("cargo") { return .Cargo }
+            if bin.eq("blood") { return .Blood }
+            if bin.eq("go") { return .Go }
+            if bin.eq("sleep") { return .Sleep }
+            if bin.eq("gh") { return .Gh }
+            if one_of(bin, GATE_BINS) { found.gate = true }
+        },
+        .Uv => if word.eq("run") { return .Runner },
+        .Package | .Script => {
+            if pos is .Package && word.eq("run") { return .Script }
+            if pos is .Package && word.eq("exec") { return .Runner }
+            if one_of(word, PKG_GATES) { found.gate = true }
+        },
+        .Blood => if one_of(word, BLOOD_GATES) { found.gate = true },
+        .Cargo => if one_of(word, CARGO_GATES) { found.gate = true },
+        .Go => if word.eq("test") { found.gate = true },
+        .Sleep => if is_long_duration(word) { found.poll = true },
+        .Gh => {
+            if word.eq("run") { return .Run }
+            if word.eq("pr") { return .Pr }
+        },
+        .Run => if word.eq("watch") { found.poll = true },
+        .Pr => if word.eq("checks") { return .Checks },
+        .Checks => {
+            if word.eq("--watch") || word.eq("-w") { found.poll = true }
+            if !word.eq("--") { return .Checks }
+        },
+        .Done => {},
+    }
+    .Done
+}
+
+/// Keep argv boundaries intact. Only a shell's command argument is itself shell text.
+pub fn argv_checks(args: Vec<str>) -> Checks {
+    if args.len() >= 3 && one_of(executable(args[0]), ["sh", "bash", "zsh", "dash"])
+        && one_of(args[1], ["-c", "-lc", "-cl"]) {
+        return shell_checks(args[2])
+    }
+    let found = Checks {}
+    let pos = Position.Bin
+    for word in args {
+        pos = argument(pos, word, mut found)
+        if pos is .Done { break }
+    }
+    found
+}
+
+pub fn shell_checks(cmd: [u8]) -> Checks {
+    let found = Checks {}
+    let pos = Position.Bin
+    let quote: u8 = 0
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= cmd.len() {
+        let c = if i == cmd.len() { '\n' } else { cmd[i] }
+        if c == '\\' && quote != '\'' {
+            i += 2
+            continue
+        }
+        if quote != 0 {
+            if c == quote { quote = 0 }
+        } else if c == '\'' || c == '"' {
+            quote = c
+        } else if c == '#' && i == start {
+            i = std.bytes.find_byte(cmd, i, cmd.len(), '\n')
+            start = i
+            continue
+        } else {
+            let end = c == ';' || c == '|' || c == '&' || c == '\n'
+            if end || c == ' ' || c == '\t' || c == '\r' {
+                if start < i && !(pos is .Done) {
+                    let first = cmd[start]
+                    let quoted = i - start >= 2 && (first == '\'' || first == '"') && first == cmd[i - 1]
+                    let word = if quoted { cmd[start + 1..i - 1] } else { cmd[start..i] }
+                    pos = argument(pos, word, mut found)
+                }
+                if end { pos = .Bin }
+                start = i + 1
+            }
+        }
+        i += 1
+    }
+    found
+}
+
+pub fn is_gate_command(cmd: [u8]) -> bool { shell_checks(cmd).gate }
+
+pub fn is_poll_command(cmd: [u8]) -> bool { shell_checks(cmd).poll }
+
+priv fn is_long_duration(b: [u8]) -> bool {
+    let i: u64 = 0
+    let n: u64 = 0
+    while i < b.len() && b[i] >= '0' && b[i] <= '9' {
+        n = n.saturating_mul(10).saturating_add((b[i] - '0').to_u64())
+        i += 1
+    }
+    if i == 0 { return false }
+    if i == b.len() { return n >= 10 }
+    if i + 1 == b.len() {
+        let u = b[i]
+        return (n > 0 && (u == 'm' || u == 'h')) || (u == 's' && n >= 10)
+    }
+    false
+}

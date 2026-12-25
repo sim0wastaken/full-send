@@ -59,7 +59,7 @@ fn claude_lines(ops: Vec<Op>, s: str) -> str {
         if o.kind == 0 { out.push("{$head,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"$s\"}}\n") }
         if o.kind == 1 { out.push("{$head,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"$s is wrong $s\"}}\n") }
         if o.kind == 2 { out.push(claude_reply(o, i, s, "end_turn", "{\"type\":\"text\",\"text\":\"Done. $s\"}")) }
-        if o.kind == 3 { out.push(claude_reply(o, i, s, "tool_use", "{\"type\":\"tool_use\",\"id\":\"t${o.a}$s\",\"name\":\"Bash\",\"input\":{\"command\":\"$s ${o.a}\"}}")) }
+        if o.kind == 3 { out.push(claude_reply(o, i, s, "tool_use", "{\"type\":\"tool_use\",\"id\":\"t${o.a}$s\",\"name\":\"Bash\",\"input\":{\"command\":\"pytest $s ${o.a}\"}}")) }
         if o.kind == 4 { out.push(claude_reply(o, i, s, "tool_use", "{\"type\":\"tool_use\",\"id\":\"t${o.a}$s\",\"name\":\"Edit\",\"input\":{\"file_path\":\"/$s/${o.a}\",\"old_string\":\"$s${o.b % 2}\",\"new_string\":\"$s${1 - o.b % 2}\"}}")) }
         if o.kind == 5 { out.push("{$head,\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t${o.a}$s\",\"is_error\":true,\"content\":\"$s\"}]}}\n") }
         if o.kind == 6 { out.push("{$head,\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t${o.a}$s\",\"content\":\"$s\"}]}}\n") }
@@ -107,7 +107,7 @@ pub fn report_of(source: hbiy.Source, text: str) -> hbiy.Report { findings(sourc
 
 /// Everything any flag can print or write.
 fn outputs(f: hbiy.Findings) -> str {
-    "${hbiy.terminal(f.after, true)}${hbiy.models(f.after, true)}${hbiy.diff(f, true)}${hbiy.fixes(f.after)}${hbiy.card(f.after).svg()}${hbiy.delta_card(f).svg()}"
+    "${hbiy.terminal(f.after, true)}${hbiy.models(f.after, true)}${hbiy.diff(f, true)}${hbiy.fixes(f.after)}${hbiy.json_report(f.after)}${hbiy.json_diff(f)}${hbiy.card(f.after).svg()}${hbiy.delta_card(f).svg()}"
 }
 
 fn log_of(source: hbiy.Source, plan: Vec<Op>, s: str) -> str { if source is .Claude { claude_lines(plan, s) } else { codex_lines(plan, s) } }
@@ -148,6 +148,7 @@ test "the generated transcripts reach the behaviour they claim to test" {
     assert t.claims == 1 && t.answered == 1 && t.pushbacks == 1 && t.chases == 0
     assert t.edits == 2 && t.reverts == 1 && t.files == 1
     assert t.outcomes == 5 && t.fails == 3 && t.spirals == 1 && t.retries == 2
+    assert t.gate_runs == 3 && t.gate_fails == 3 && t.gate_repeats == 2
     assert t.dead_ends == 1 && t.threads == 1 && r.coverage.bad_lines == 1
     assert t.calls == 6 && t.frontier_calls == 6 && r.rows[hbiy.Family.Opus.index()].calls == 6
     let full = report_of(.Claude, claude_lines(long(plan), "zqx"))
@@ -161,7 +162,9 @@ fn conserved(t: hbiy.Tally) -> bool {
     t.pushbacks + t.chases <= t.answered && t.answered <= t.claims && t.claims <= t.closings
         && t.dead_ends + t.unresolved <= t.threads && t.fails <= t.outcomes
         && t.spirals * hbiy.SPIRAL <= t.fails && t.longest_spiral <= t.fails
-        && t.retries <= t.acts && t.hot_files <= t.files && t.files <= t.edits && t.reverts <= t.edits
+        && t.retries <= t.acts && t.gate_runs <= t.acts && t.gate_repeats <= t.gate_runs && t.polls <= t.acts
+        && t.gate_fails <= t.gate_runs && t.auto_sessions <= t.sessions
+        && t.hot_files <= t.files && t.files <= t.edits && t.reverts <= t.edits
         && t.squeaks <= t.whales && t.whales <= t.heavy_calls && t.heavy_calls <= t.calls && t.spiral_calls <= t.calls
         && t.cold_switch + t.cold_idle <= t.cold_calls && t.cold_calls <= t.calls
         && t.frontier_errands <= t.frontier_calls && t.frontier_calls + t.cheap_calls <= t.calls
@@ -170,7 +173,7 @@ fn conserved(t: hbiy.Tally) -> bool {
 }
 
 /// Also true of a whole log. In half of one, a result or a reply can lack the call or claim it belongs to.
-fn complete(t: hbiy.Tally) -> bool { conserved(t) && t.outcomes <= t.acts && t.answered <= t.human_prompts }
+fn complete(t: hbiy.Tally) -> bool { conserved(t) && t.outcomes <= t.acts && t.gate_fails <= t.fails && t.answered <= t.human_prompts }
 
 /// The model rows are the same events cut another way.
 fn rows_add_up(r: hbiy.Report) -> bool {
@@ -244,6 +247,24 @@ test "splitting a window counts every event once and on its own side" {
             && a.pushbacks + b.pushbacks == whole.pushbacks && a.outcomes + b.outcomes == whole.outcomes
             && a.fails + b.fails == whole.fails && a.edits + b.edits == whole.edits && a.squeaks + b.squeaks == whole.squeaks
             && a.dead_ends + b.dead_ends == whole.dead_ends
+            && a.gate_runs + b.gate_runs == whole.gate_runs && a.gate_fails + b.gate_fails == whole.gate_fails
+            && a.polls + b.polls == whole.polls
+    }
+}
+
+test "an empty report has no worst habit" {
+    let empty = report_of(.Claude, "")
+    assert hbiy.json_report(empty).contains("\"worst\":null")
+}
+
+test "json output parses cleanly in both report and compare modes" {
+    verify.property(seed: 19, trials: 40) { mut t =>
+        let a = scored(mut t)
+        let b = scored(mut t)
+        let f = hbiy.Findings { before: a, after: b }
+        let r_ok = try std.json.Cursor.new(hbiy.json_report(a)).opt_field("schema_version")
+        let c_ok = try std.json.Cursor.new(hbiy.json_diff(f)).opt_field("shifts")
+        (r_ok is .Ok(.Some(_))) && (c_ok is .Ok(.Some(_)))
     }
 }
 

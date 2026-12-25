@@ -1,0 +1,87 @@
+/// Machine-readable JSON output for scripting and agent workflows. Every field comes from `Report`,
+/// which is `Copy`, so no user text, path or secret can appear here.
+namespace hbiy
+
+priv fn axis_key(a: Axis) -> str {
+    match a { .Victory => "victory", .Thrash => "thrash", .Context => "context", .Crowd => "crowd", .Routing => "routing" }
+}
+
+priv fn shift_key(s: Shift) -> str {
+    match s { .Better => "better", .Worse => "worse", .Unclear => "unclear", .Thin => "thin" }
+}
+
+/// Formats a probability in `0..=1` to 4 decimal places (`0.1142`) without scientific notation.
+priv fn frac4(x: f64) -> str {
+    let clamped = std.f64.max(0.0, std.f64.min(1.0, x))
+    let scaled = (clamped * 10_000.0).round().to_u64()
+    let whole = scaled / 10_000
+    let rem = scaled % 10_000
+    let a = rem / 1_000
+    let b = rem / 100 % 10
+    let c = rem / 10 % 10
+    let d = rem % 10
+    "$whole.$a$b$c$d"
+}
+
+priv fn rate_json(r: Rate) -> str {
+    let i = r.interval()
+    "{\"hits\":${r.hits},\"of\":${r.of},\"units\":${r.units},\"thin\":${r.thin()},\"mid\":${frac4(i.mid)},\"low\":${frac4(i.low)},\"high\":${frac4(i.high)}}"
+}
+
+priv fn by_work_json(w: ByWork) -> str {
+    "{\"shell\":${w.shell},\"edit\":${w.edit},\"look\":${w.look},\"other\":${w.other}}"
+}
+
+priv fn coverage_json(g: Coverage) -> str {
+    "{\"files\":${g.files},\"bytes\":${g.bytes},\"lines\":${g.lines},\"used_lines\":${g.used_lines},\"bad_lines\":${g.bad_lines},\"mute\":${g.mute},\"skipped\":${g.skipped},\"unplaced\":${g.unplaced},\"unreadable\":${g.unreadable},\"others\":${g.others},\"elapsed_ms\":${g.elapsed_ms},\"workers\":${g.workers}}"
+}
+
+priv fn report_body(r: Report) -> str {
+    let v = judge(r)
+    let t = r.tally
+    let (wo, wf) = work_totals(r)
+    let score = if v.score is .Some(s) { "$s" } else { "null" }
+    let grade = if v.grade() is .Some(g) { "\"${g.letter()}\"" } else { "null" }
+    let worst = if v.pain(v.worst) is .Some(_) { "\"${axis_key(v.worst)}\"" } else { "null" }
+    let out = "\"days\":${r.days},\"score\":$score,\"grade\":$grade,\"archetype\":\"${archetype(v)}\",\"worst\":$worst,\"axes\":{"
+    for i in 0..AXES.len() {
+        if i > 0 { out.push(",") }
+        let a = AXES[i]
+        let pain = if v.pain(a) is .Some(p) { "$p" } else { "null" }
+        out.push("\"${axis_key(a)}\":{\"pain\":$pain,\"rate\":${rate_json(r.rates[a.index()])}}")
+    }
+    out.push("},\"fleet\":{\"sessions\":${t.sessions},\"threads\":${t.threads},\"sessions_without_human_prompts\":${t.auto_sessions},\"peak_agents\":${r.crowd.peak_agents},\"peak_hour_tokens\":${r.crowd.peak_hour_tokens},\"active_days\":${r.crowd.active_days},\"file_hours\":${r.crowd.file_hours},\"collisions\":${r.crowd.collisions},\"dead_ends\":${t.dead_ends},\"unresolved\":${t.unresolved}}")
+    out.push(",\"tokens\":{\"processed\":${t.usage.processed()},\"billable\":${t.usage.billable()},\"fresh\":${t.usage.fresh},\"written\":${t.usage.written},\"cached\":${t.usage.cached},\"output\":${t.usage.output},\"waste\":{\"spiral\":${t.waste_spiral},\"cold\":${t.waste_cold},\"squeak\":${t.waste_squeak},\"errand\":${t.waste_errand}}}")
+    out.push(",\"workflow\":{\"claims\":${t.claims},\"answered\":${t.answered},\"chases\":${t.chases},\"pushbacks\":${t.pushbacks},\"interrupts\":${t.interrupts},\"outcomes\":${t.outcomes},\"fails\":${t.fails},\"spirals\":${t.spirals},\"longest_spiral\":${t.longest_spiral},\"retries\":${t.retries},\"edits\":${t.edits},\"reverts\":${t.reverts},\"files\":${t.files},\"hot_files\":${t.hot_files},\"hottest_file\":${t.hottest_file},\"gate_runs\":${t.gate_runs},\"gate_fails\":${t.gate_fails},\"gate_repeats\":${t.gate_repeats},\"polls\":${t.polls},\"calls\":${t.calls},\"whales\":${t.whales},\"squeaks\":${t.squeaks},\"compactions\":${t.compactions},\"cold_calls\":${t.cold_calls},\"cold_idle\":${t.cold_idle},\"cold_switch\":${t.cold_switch},\"frontier_calls\":${t.frontier_calls},\"frontier_errands\":${t.frontier_errands},\"cheap_calls\":${t.cheap_calls},\"outcomes_by_work\":${by_work_json(wo)},\"fails_by_work\":${by_work_json(wf)}}")
+    out.push(",\"models\":[")
+    let rows: Vec<Row> = []
+    for row in r.rows {
+        if row.calls >= ENOUGH { rows.push(row) }
+    }
+    rows.sort_by { a, b => b.calls.cmp(a.calls) }
+    for i in 0..rows.len() {
+        if i > 0 { out.push(",") }
+        let row = rows[i]
+        let adj = if row.adjusted_failing(r) is .Some(f) { frac4(f) } else { "null" }
+        out.push("{\"family\":\"${row.family.label()}\",\"calls\":${row.calls},\"tokens\":${row.tokens},\"claims\":${row.claims},\"answered\":${row.answered},\"squeaks\":${row.squeaks},\"errands\":${row.errands},\"follow_up\":${rate_json(row.follow_up)},\"adjusted_failing\":$adj}")
+    }
+    out.push("],\"coverage\":${coverage_json(r.coverage)}")
+    out
+}
+
+pub fn json_report(r: Report) -> str {
+    "{\"schema_version\":1,\"mode\":\"report\",${report_body(r)}}\n"
+}
+
+pub fn json_diff(f: Findings) -> str {
+    let out = "{\"schema_version\":1,\"mode\":\"compare\",\"days\":${f.after.days},\"shifts\":{"
+    for i in 0..AXES.len() {
+        if i > 0 { out.push(",") }
+        let a = AXES[i]
+        let old = f.before.rates[a.index()]
+        let new = f.after.rates[a.index()]
+        out.push("\"${axis_key(a)}\":{\"shift\":\"${shift_key(shift(old, new))}\",\"before\":${rate_json(old)},\"after\":${rate_json(new)}}")
+    }
+    out.push("},\"before\":{${report_body(f.before)}},\"after\":{${report_body(f.after)}}}\n")
+    out
+}

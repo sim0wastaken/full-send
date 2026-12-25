@@ -58,19 +58,23 @@ pub fn main() -> u8 {
             let found = examine(o, f, now)?
             let color = std.sys.Stdio.is_tty(1) && std.sys.Env.var("NO_COLOR") is .None
             let comparing = !(o.compare is .No)
-            std.sys.Stdio.write_out(if comparing { hbiy.diff(found, color) } else { hbiy.terminal(found.after, color) })?
-            if o.models { std.sys.Stdio.write_out(hbiy.models(found.after, color))? }
+            if o.json {
+                std.sys.Stdio.write_out(if comparing { hbiy.json_diff(found) } else { hbiy.json_report(found.after) })?
+            } else {
+                std.sys.Stdio.write_out(if comparing { hbiy.diff(found, color) } else { hbiy.terminal(found.after, color) })?
+                if o.models { std.sys.Stdio.write_out(hbiy.models(found.after, color))? }
+            }
             if o.out is .Some(dir) {
                 std.sys.Fs.make_dir_all(dir)?
                 if comparing {
                     write_card(hbiy.delta_card(found), dir, "hbiy-delta")?
-                    std.sys.Stdio.write_out("\n  Wrote hbiy-delta.png and hbiy-delta.svg.\n\n")?
+                    if !o.json { std.sys.Stdio.write_out("\n  Wrote hbiy-delta.png and hbiy-delta.svg.\n\n")? }
                 } else {
                     write_card(hbiy.card(found.after), dir, "hbiy-card")?
                     std.sys.Fs.write_atomic(std.path.join(dir, "hbiy-fixes.md"), hbiy.fixes(found.after))?
-                    std.sys.Stdio.write_out("\n  Wrote hbiy-card.png, hbiy-card.svg and hbiy-fixes.md.\n\n")?
+                    if !o.json { std.sys.Stdio.write_out("\n  Wrote hbiy-card.png, hbiy-card.svg and hbiy-fixes.md.\n\n")? }
                 }
-            } else {
+            } else if !o.json {
                 std.sys.Stdio.write_out("\n  Add --out . for the card${if comparing { "" } else { " and the fixes" }}.\n\n")?
             }
             0
@@ -80,7 +84,7 @@ pub fn main() -> u8 {
             Usage.BadDays => complain("--days takes a whole number from 1 to 36500."),
             Usage.BadSkip => complain("--skip needs at least one letter or digit."),
             Usage.BadCompare => complain("--compare takes a number of days or a date such as 2026-12-10."),
-            Stop.NoRules => complain("No commit to AGENTS.md or CLAUDE.md found there. Use --compare with a date."),
+            Stop.NoRules => complain("No commit to AGENTS.md, CLAUDE.md, GEMINI.md, GLOBAL.md or policy/GLOBAL.md found there. Use --compare with a date."),
             Stop.TooSoon => complain("Less than a day has passed since the change. Come back tomorrow."),
             Stop.NoRepo => complain("Couldn't read that git repository. Use --compare with a date."),
             std.sys.IoError { .. } => complain("Couldn't read the logs or write the output folder."),

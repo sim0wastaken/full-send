@@ -34,6 +34,9 @@ with tempfile.TemporaryDirectory() as tmp:
         tomllib.loads(file.read_text())
     for file in (out/"global").glob("*.md"):
         require(file.read_text().endswith((ROOT/"policy/GLOBAL.md").read_text()),file.name)
+    staged_skills = sorted(p.parent.name for p in (out/"global/skills").glob("*/SKILL.md"))
+    source_skills = sorted(p.parent.name for p in (ROOT/"skills").glob("*/SKILL.md"))
+    require(staged_skills == source_skills and len(source_skills) == 9, "engineering workflow skills staged")
     v=out/"vault"
     env={k:val for k,val in os.environ.items() if not k.startswith("GIT_")}
     env.update(HOME=tmp,GIT_CONFIG_GLOBAL=os.devnull,GIT_CONFIG_NOSYSTEM="1")

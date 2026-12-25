@@ -53,6 +53,17 @@ pub fn Axis.fact(a: Axis, r: Report) -> Option<str> {
     })
 }
 
+/// Sums tool outcomes and failures across all model families by work kind.
+pub fn work_totals(r: Report) -> (ByWork, ByWork) {
+    let outcomes = ByWork {}
+    let fails = ByWork {}
+    for row in r.rows {
+        outcomes = outcomes.plus(row.outcomes)
+        fails = fails.plus(row.fails)
+    }
+    (outcomes, fails)
+}
+
 /// The evidence under an axis in the terminal report.
 pub fn Axis.evidence(a: Axis, r: Report) -> Vec<str> {
     let t = r.tally
@@ -64,16 +75,34 @@ pub fn Axis.evidence(a: Axis, r: Report) -> Vec<str> {
             "${count(t.chases, "reply asked", "replies asked")} for missing work or proof. ${short(t.pushbacks)} said it was wrong. A word list decides and misses some, so read this as a floor.",
             "You interrupted ${count(t.interrupts, "turn")}.",
         ],
-        .Thrash => [
-            "${short(t.fails)} of ${short(t.outcomes)} tool calls failed: ${pct(rate.mid)}. ${count(t.spirals, "streak")} of $SPIRAL or more failures, the longest ${t.longest_spiral}.",
-            "${count(t.retries, "time")} it repeated a call that had just failed without doing anything else first.",
-            "${count(t.hot_files, "file")} got $HOT or more edits in one session. The record is ${t.hottest_file}. ${count(t.reverts, "edit")} put the old text straight back.",
-        ],
-        .Context => [
-            "${short(t.squeaks)} of ${short(t.calls)} calls carried 150k+ tokens to say under $SQUEAK. That is ${short(t.squeak_tokens)} tokens of rereading.",
-            "${percent(t.usage.cached, t.usage.context())} of context came from cache. A warm cache went cold ${count(t.cold_calls, "time")} and resent ${short(t.cold_tokens)} tokens.",
-            "${short(t.cold_idle)} of those followed a break of 5 minutes or more. ${short(t.cold_switch)} followed a switch to another model family.",
-        ],
+        .Thrash => {
+            let (wo, wf) = work_totals(r)
+            let out: Vec<str> = [
+                "${short(t.fails)} of ${short(t.outcomes)} tool calls failed: ${pct(rate.mid)}. ${count(t.spirals, "streak")} of $SPIRAL or more failures, the longest ${t.longest_spiral}.",
+                "${count(t.retries, "time")} it repeated a call that had just failed without doing anything else first.",
+                "${count(t.hot_files, "file")} got $HOT or more edits in one session. The record is ${t.hottest_file}. ${count(t.reverts, "edit")} put the old text straight back.",
+            ]
+            if t.outcomes > 0 {
+                out.push("By tool: shell ${percent(wf.shell, wo.shell)} (${short(wf.shell)}/${short(wo.shell)}), edit ${percent(wf.edit, wo.edit)} (${short(wf.edit)}/${short(wo.edit)}), look ${percent(wf.look, wo.look)} (${short(wf.look)}/${short(wo.look)}), other/MCP ${percent(wf.other, wo.other)} (${short(wf.other)}/${short(wo.other)}).")
+            }
+            if t.gate_runs > 0 || t.polls > 0 {
+                out.push("Checks/builds: ${count(t.gate_runs, "run")} (${short(t.gate_fails)} failed, ${short(t.gate_repeats)} repeated without a recorded edit). Watch commands or long sleeps: ${short(t.polls)}.")
+            }
+            out
+        },
+        .Context => {
+            let uncached = t.usage.fresh.saturating_add(t.usage.written)
+            let total = t.usage.processed()
+            let out: Vec<str> = [
+                "${short(t.squeaks)} of ${short(t.calls)} calls carried 150k+ tokens to say under $SQUEAK. That is ${short(t.squeak_tokens)} tokens of rereading (${short(t.whales)} calls over 150k total).",
+                "${percent(t.usage.cached, t.usage.context())} of context came from cache. A warm cache went cold ${count(t.cold_calls, "time")} and resent ${short(t.cold_tokens)} tokens.",
+                "${short(t.cold_idle)} of those followed a break of 5 minutes or more. ${short(t.cold_switch)} followed a switch to another model family.",
+            ]
+            if total > 0 {
+                out.push("Token mix: ${percent(t.usage.cached, total)} cached read, ${percent(uncached, total)} uncached/cache-write (${short(uncached)}), ${percent(t.usage.output, total)} output (${short(t.usage.output)}). ${count(t.compactions, "compaction")}.")
+            }
+            out
+        },
         .Crowd => [
             "${short(r.crowd.collisions)} of ${short(r.crowd.file_hours)} file-hours had two or more agents changing the same file.",
             "${short(t.dead_ends)} of ${count(t.threads, "thread")} you started stopped without a final answer. ${short(t.unresolved)} may still be running.",
@@ -105,8 +134,10 @@ pub fn Axis.fix_title(a: Axis) -> str {
     }
 }
 
-/// Rules to paste into AGENTS.md or CLAUDE.md.
-pub fn Axis.rules(a: Axis) -> Vec<str> {
+/// Rules to paste into AGENTS.md or CLAUDE.md, tailored to what actually fired in `r`.
+pub fn Axis.rules(a: Axis, r: Report) -> Vec<str> {
+    let t = r.tally
+    let (_, wf) = work_totals(r)
     match a {
         .Victory => [
             "Never write \"done\", \"fixed\" or \"shipped\" without naming the command you ran and its exit status. Summarize the output; leave out secrets, local paths and customer data.",
@@ -114,24 +145,59 @@ pub fn Axis.rules(a: Axis) -> Vec<str> {
             "Done includes the finishing steps asked for: committed, merged, deployed, and temporary branches or servers cleaned up. If any step needs approval, say so in the first line.",
             "End with what is left. If nothing is left, write \"nothing left\".",
         ],
-        .Thrash => [
-            "After two consecutive failures on a command, stop retrying it. Read the full error, state one hypothesis and change something before the next run.",
-            "Never rerun the exact same failing command unless you can name what changed.",
-            "After five edits to one file in a single task, stop patching. Reread the whole file and write the final version once.",
-        ],
-        .Context => [
-            "Start a fresh thread for each new task. Pass a short handoff with decisions made, file paths and open items.",
-            "Compact or hand off once context crosses 150k tokens.",
-            "Batch small reads and searches into one command instead of one tool call per file on a large context.",
-            "Keep one model family per thread. Switching models mid-thread drops the prompt cache and pays full input cost again.",
-        ],
-        .Crowd => [
-            "Assign file ownership before starting parallel agents. An agent that needs another agent's file asks its owner instead of editing it.",
-            "Give each writing agent its own worktree. One coordinator owns merging and deploying.",
-            "Every spawned child reports back or gets cancelled. Close or resume a stopped thread before starting another.",
-        ],
+        .Thrash => {
+            let out: Vec<str> = []
+            if t.retries > 0 || t.spirals > 0 {
+                out.push("After two consecutive failures on a command or tool, stop retrying it. Read the full error, state one hypothesis and change something before the next run.")
+            }
+            if t.retries > 0 {
+                out.push("Never rerun the exact same failing command unless you can name what changed.")
+            }
+            if t.fails > 0 && wf.other * 10 >= t.fails {
+                out.push("On rate-limit or retry-after tool errors, pause or back off immediately instead of bursting more requests to the same tool.")
+            }
+            if t.fails > 0 && wf.shell * 2 >= t.fails {
+                out.push("Quote globs and guard variable paths in shell commands; inspect unexpected non-zero exits before chaining another run.")
+            }
+            if t.hot_files > 0 || t.reverts > 0 {
+                out.push("After five edits to one file in a single task, stop patching. Reread the whole file and write the final version once.")
+            }
+            if out.is_empty() {
+                out.push("After two consecutive failures on a command, stop retrying it. Read the full error, state one hypothesis and change something before the next run.")
+            }
+            out
+        },
+        .Context => {
+            let out: Vec<str> = []
+            if t.squeaks > 0 || t.whales > 0 || t.compactions > 0 {
+                out.push("Start a fresh thread for each new task. Pass a short handoff with decisions made, file paths and open items.")
+                out.push("Compact or hand off once context crosses 150k tokens.")
+                out.push("Batch small reads and searches into one command instead of one tool call per file on a large context.")
+            }
+            if t.cold_switch >= 5 {
+                out.push("Keep one model family per thread. Switching models mid-thread can leave the next call with a cold cache.")
+            }
+            if t.cold_idle >= 20 {
+                out.push("Before pausing a large thread for more than five minutes, hand off or compact so the next turn does not resend a cold context.")
+            }
+            if out.is_empty() {
+                out.push("Compact or hand off once context crosses 150k tokens, and batch small reads into one turn.")
+            }
+            out
+        },
+        .Crowd => {
+            let out: Vec<str> = []
+            if r.crowd.collisions > 0 || r.crowd.peak_agents >= 3 {
+                out.push("Assign file ownership before starting parallel agents. An agent that needs another agent's file asks its owner instead of editing it.")
+                out.push("Give each writing agent its own worktree. One coordinator owns merging, shared staging and the final read-back.")
+            }
+            if t.dead_ends > 0 || out.is_empty() {
+                out.push("Every spawned child reports back or gets cancelled. Record temporary worktrees and dev servers and clean them up by ID before finishing.")
+            }
+            out
+        },
         .Routing => [
-            "Use the cheapest available model for reading files, searching code, web lookups and status checks.",
+            "Use the cheapest fast model available for reading files, searching code, web lookups and status checks.",
             "Keep frontier models on writing code, design and review. Feed them file-and-line findings from a cheap reader.",
             "Set the model and effort explicitly on every delegation. Inherited defaults put your most expensive model on lookup errands.",
         ],

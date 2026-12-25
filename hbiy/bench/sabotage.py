@@ -30,6 +30,8 @@ CASES = [
     ("old sessions land in the after column", "core/session.blood", "if !s.crossed && s.window.compares() { s.cross() }", "", ["test", "core"], RED),
     ("thin figures reach the card", "core/copy.blood", "if judge(r).pain(a) is .None { return .None }", "", ["test", "core"], RED),
     ("text overlaps on the card", "core/card.blood", "fit(line, 4, 360)", "6", ["test", "core"], RED),
+    ("redundant checks after an edit count as repeats", "core/session.blood", "s.ran_gates.clear()\n    s.part.tally.edits += 1", "s.part.tally.edits += 1", ["test", "core"], RED),
+    ("polling loops are ignored", "core/session.blood", "if poll { s.part.tally.polls += 1 }", "", ["test", "core"], RED),
 ]
 
 

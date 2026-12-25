@@ -47,9 +47,28 @@ try {
       assert.equal(await tab.getAttribute('#card', 'alt'), card, `${name}: card differs from the native binary`)
       assert.equal(await tab.locator('#rules article').count(), rules.match(/^```md$/gm)?.length, `${name}: a rule is missing`)
       assert.ok(await tab.evaluate('document.documentElement.scrollWidth <= innerWidth'), `${name}: the page is wider than a phone`)
-      await tab.fill('#since', new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10))
+      const checkWindow = async (label: string, hint: string, options: string[]) => {
+        assert.equal(await tab.textContent('#days-label'), label)
+        assert.equal(await tab.textContent('#days-hint'), hint)
+        assert.deepEqual(await tab.locator('#days option').allTextContents(), options)
+      }
+      const recent = () => checkWindow('Time window', 'All logs or a recent stretch', ['All time', 'Last 14 days', 'Last 30 days', 'Last 90 days'])
+      await recent()
+      await tab.selectOption('#days', '14')
+      await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
+      assert.match(await tab.textContent('#report'), /last 14 days/, `${name}: time window filter was ignored`)
+      await tab.selectOption('#days', '0')
+      await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
+      await tab.fill('#since', new Date(Date.now() - 35 * 86_400_000).toISOString().slice(0, 10))
       await tab.locator('#since').blur()
       await tab.waitForSelector('body[data-state="compared"]', { timeout: 30_000 })
+      await checkWindow('Compare stretch', 'Max days on each side of the date', [
+        'Default (up to 14 days each side)', 'Up to 14 days each side', 'Up to 30 days each side', 'Up to 90 days each side',
+      ])
+      assert.match(await tab.textContent('#report'), /14 days before against 14 days after/)
+      await tab.selectOption('#days', '30')
+      await tab.waitForSelector('body[data-state="compared"]', { timeout: 30_000 })
+      assert.match(await tab.textContent('#report'), /30 days before against 30 days after/)
       // The date stays valid here, so the message has to blame the skip word.
       await tab.fill('#skip', '--')
       await tab.locator('#skip').blur()
@@ -60,6 +79,8 @@ try {
       await tab.fill('#since', '')
       await tab.locator('#skip').blur()
       await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
+      await recent()
+      assert.match(await tab.textContent('#report'), /last 30 days/)
       assert.match(await tab.textContent('#report'), / 0 agents/, `${name}: a skipped project was read`)
       assert.deepEqual(problems, [], `${name}: the page threw`)
       assert.deepEqual(requests, [], `${name}: the page made a request`)

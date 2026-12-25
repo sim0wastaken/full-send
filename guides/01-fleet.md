@@ -32,6 +32,10 @@ On macOS, use a login item or a user LaunchAgent that opens the desktop once in 
 
 Keep the remote computer awake on power when needed. Test a real login while you have physical access. Distinguish network key expiry, desktop authorization and T3 agent-link expiry. Revoke missing devices on both the network and application sides.
 
+## Keep host settings aligned without drift
+
+When you run more than one machine, hand-editing settings causes silent drift between hosts. Keep one declarative manifest (for example `fleet.toml`) with three layers: shared defaults, OS-level overrides (macOS vs Windows), and per-host overrides keyed by each host's T3 environment ID. Resolve model aliases against the lineup table in your global policy so a model upgrade edits one line, and expose a `--check` mode that reports drift without touching local credentials, OAuth tokens, or trust decisions.
+
 For mobile, connect the phone to the private network, pair it separately and test over cellular. If adding a watch bridge, grant read access first, limit write targets explicitly, and allow the phone alone to reach the bridge. Check a fresh device timestamp. An unavailable worker should show an unknown count rather than zero.
 
 ## Optional peer probe

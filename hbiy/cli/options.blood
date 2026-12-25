@@ -7,10 +7,12 @@ pub const USAGE: str = """
       hbiy                     judge every Claude Code and Codex log on this machine
       hbiy --days 14           only the last 14 days
       hbiy --models            add a table per model family
+      hbiy --json              write the report or comparison as zero-PII JSON
       hbiy --compare 14        the last 14 days against the 14 before
       hbiy --compare 2026-12-10
                                equal stretches before and after that day (UTC), up to 14 days each
-      hbiy --since-rules DIR   the same, around the last commit to AGENTS.md or CLAUDE.md in that repo
+      hbiy --since-rules DIR   the same, around the last commit to AGENTS.md, CLAUDE.md, GEMINI.md,
+                               GLOBAL.md or policy/GLOBAL.md in that repo
       hbiy --out DIR           also write the card (PNG and SVG) and hbiy-fixes.md
       hbiy --skip WORD         ignore projects whose folder contains WORD (repeatable)
       hbiy --claude DIR        read Claude Code logs from DIR, not ~/.claude/projects (repeatable)
@@ -32,6 +34,7 @@ pub struct Options {
     pub codex: Vec<str> = []
     pub compare: Compare = Compare.No
     pub models: bool = false
+    pub json: bool = false
     pub help: bool = false
 }
 
@@ -58,6 +61,10 @@ pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
         }
         if flag == "--models" {
             o.models = true
+            continue
+        }
+        if flag == "--json" {
+            o.json = true
             continue
         }
         let known = false

@@ -69,7 +69,7 @@ pub struct Part { pub tally: Tally, pub rows: Vec<Row>, pub beats: Vec<Beat>, pu
 pub fn Part.new() -> Part { Part { tally: Tally {}, rows: [], beats: [], touches: [] } }
 
 @derive(Copy)
-priv struct Flight { print: u64, work: Work, family: Family }
+priv struct Flight { at: u64, print: u64, work: Work, family: Family, gate: bool }
 
 @derive(Copy)
 priv struct Staged { id: u64, at: u64, file: u64, forward: u64, inverse: u64 }
@@ -86,6 +86,8 @@ pub struct Session {
     priv streak: u64
     /// The current call started inside a spiral.
     priv spiralling: bool
+    /// Fingerprints of gate/check commands already run since the last successful edit.
+    priv ran_gates: Vec<u64>
     priv context: u64
     priv warm: bool
     priv last_call: u64
@@ -102,7 +104,7 @@ pub struct Session {
 pub fn Session.new(window: Window) -> Session {
     Session {
         window, crossed: false, verdicts: Verdicts {}, claimed_by: .Other, claimed_before: false, streak: 0,
-        spiralling: false, context: 0, warm: false, last_call: 0, last_family: .Other, failed: [],
+        spiralling: false, ran_gates: [], context: 0, warm: false, last_call: 0, last_family: .Other, failed: [],
         inflight: Map.new(), staged: [], edited: Map.new(), before: Part.new(), part: Part.new(),
     }
 }
@@ -122,6 +124,7 @@ priv fn Session.cross(mut s: Session) {
     s.claimed_before = s.verdicts.phase is .Claimed
     s.streak = 0
     s.spiralling = false
+    s.ran_gates.clear()
     s.failed.clear()
     s.edited = Map.new()
 }
@@ -153,10 +156,18 @@ pub fn Session.step(mut s: Session, e: Event) {
             s.part.tally.compactions += 1
             s.context = 0
         },
-        .Act { id, print, work, family } => {
+        .Act { id, print, cmd_print, work, family, gate, poll } => {
+            if late { std.mem.swap(mut s.before, mut s.part) }
             s.part.tally.acts += 1
-            s.retry(print)
-            s.inflight.insert(id, Flight { print, work, family })
+            if poll { s.part.tally.polls += 1 }
+            if gate {
+                s.part.tally.gate_runs += 1
+                if !late {
+                    if s.saw_gate(cmd_print) { s.part.tally.gate_repeats += 1 } else { s.ran_gates.push(cmd_print) }
+                }
+            }
+            if late { std.mem.swap(mut s.before, mut s.part) } else { s.retry(print) }
+            s.inflight.insert(id, Flight { at: e.at, print, work, family, gate })
             s.turn(.Work, .Other)
         },
         .Outcome { id, ok } => s.outcome(id, ok),
@@ -201,6 +212,13 @@ priv fn Part.answer(mut p: Part, family: Family, chases: u64, pushbacks: u64) {
     p.rows[i].pushbacks += pushbacks
 }
 
+priv fn Session.saw_gate(s: Session, print: u64) -> bool {
+    for p in s.ran_gates {
+        if p == print { return true }
+    }
+    false
+}
+
 priv fn Session.retry(mut s: Session, print: u64) {
     for i in 0..s.failed.len() {
         if s.failed[i] == print {
@@ -235,6 +253,13 @@ priv fn Session.outcome(mut s: Session, id: u64, ok: bool) {
         return
     }
     s.part.tally.fails += 1
+    if f.gate {
+        if s.crossed && f.at < s.window.split {
+            s.before.tally.gate_fails += 1
+        } else {
+            s.part.tally.gate_fails += 1
+        }
+    }
     s.part.rows[row].fails = s.part.rows[row].fails.plus(ByWork.one(f.work))
     s.streak += 1
     s.failed.push(f.print)
@@ -250,6 +275,7 @@ priv fn Session.commit(mut s: Session, e: Staged) {
     }
     let was = s.edited.lookup(e.file) ?? Edited { times: 0, forward: 0 }
     let times = was.times + 1
+    s.ran_gates.clear()
     s.part.tally.edits += 1
     if e.inverse != 0 && e.inverse == was.forward { s.part.tally.reverts += 1 }
     if times == 1 { s.part.tally.files += 1 }
@@ -355,7 +381,10 @@ pub fn Session.finish(mut s: Session, open: bool) {
 }
 
 priv fn Part.close(mut p: Part) {
-    if p.tally.calls > 0 { p.tally.sessions = 1 }
+    if p.tally.calls > 0 {
+        p.tally.sessions = 1
+        if p.tally.human_prompts == 0 { p.tally.auto_sessions = 1 }
+    }
     if p.tally.human_prompts > 0 { p.tally.threads = 1 }
     for i in 0..p.rows.len() {
         let r = p.rows[i]

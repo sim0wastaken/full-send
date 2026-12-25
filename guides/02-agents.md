@@ -9,6 +9,7 @@ Edit [GLOBAL.md](../policy/GLOBAL.md) once. The staging script places a short pr
 | global/CLAUDE.md | `~/.claude/CLAUDE.md` |
 | global/AGENTS.md | `~/.codex/AGENTS.md` |
 | global/GEMINI.md | `~/.gemini/GEMINI.md`. Some Antigravity setups also discover `~/.gemini/config/GEMINI.md`. Link to the same file when appropriate. |
+| global/skills/ | Shared engineering workflow skills (`file-pr`, `full-stop`, `full-send`, `council`, `sol-loop`, `modernize`, `takeover`, `catch-up`, `leaving-pr-comments`) synced into `~/.claude/skills/`, `~/.agents/skills/`, and `~/.gemini/antigravity/skills/`. |
 | project/AGENTS.md | Repository root. Fill in the project-specific contract first. Keep the two small pointer files beside it. |
 
 Check discovery from a fresh session. Ask each harness to name the project’s actual test command and point to its source. If an answer differs, check the working directory, instructions and local overrides before editing the prompt.
@@ -20,7 +21,7 @@ Treat each file as a partial example. Back up the current version, close the rel
 - [Server settings](../config/settings.json) and [client settings](../config/client-settings.json) correspond to `~/.t3/userdata/`. Fast worktree checkout, compaction on return, manual workload placement and a quiet interface keep parallel work manageable. Check auto-pull before touching a dirty checkout. No automatic worktree deletion is configured here.
 - Merge [worker](../config/worker.json) or [compute](../config/compute.json) over the client example on the respective host. A queued follow-up waits its turn. Steering changes the current task. Decide which behavior is appropriate before sending instructions.
 - [Keybindings](../config/keybindings.json) contains 96 bindings with focus conditions. Useful ones include Mod+Shift+D for dictation outside the terminal, Mod+Enter to send and move on, Ctrl+Enter to steer a queued message, Mod+Shift+C to copy a reference and Mod+J for the terminal. Verify shortcuts on each OS.
-- [Claude](../config/claude.json) targets `~/.claude/settings.json`. [Codex](../config/codex.toml) targets `~/.codex/config.toml`. Both keep long-term knowledge in files, with automatic memory off. The examples keep approvals enabled. [Antigravity](../config/antigravity.json) illustrates the optional swarm setting under `~/.gemini/config/config.json`. Enable it only when available and needed.
+- [Claude](../config/claude.json) targets `~/.claude/settings.json`. [Codex](../config/codex.toml) targets `~/.codex/config.toml`. Both keep long-term knowledge in files, with automatic memory off, and `claude.json` sets `cleanupPeriodDays: 365` so Claude Code keeps a full year of transcripts for `hbiy` instead of expiring them after 30 days. The examples keep approvals enabled. [Antigravity](../config/antigravity.json) illustrates the optional swarm setting under `~/.gemini/config/config.json`. Enable it only when available and needed.
 - Optional RTK integration can use `rtk hook claude` for Claude Bash calls and explicit prefixes for other clients. Always use exact output for file lists, diffs and safety checks that depend on completeness.
 
 ## Route by task
@@ -31,7 +32,8 @@ Treat each file as a partial example. Back up the current version, close the rel
 |---|---|
 | GPT-6.3 Astra (`gpt-6.3-astra`) | Start here. Own the task, implement it, or check a specific claim in a fresh session. |
 | Gemini 4 Neon (`gemini-4-neon`) | Daily driver alongside Astra. First pick for profiling, performance work and copywriting. |
-| Opus 5.5 or Fable 5.2 | Implement, challenge an architectural decision, trim a working solution or give a second opinion. |
+| Gemini Helium (`gemini-helium`) | Fast, cheap subagent for information gathering, code/log retrieval, clear reporting and straightforward fact-checking. Keeps frontier models off lookup errands. |
+| Opus 5.6 or Fable 5.2 | Implement, challenge an architectural decision, trim a working solution or give a second opinion. |
 | GPT-6.1 Sol or GPT-6.2 Sol | Rare exceptions by request. Keep other GPT models out of rotation. |
 
 The [Codex example](../config/codex.toml) sets the CLI default. Select Astra in T3 separately. Follow the model limits in the policy even if the picker lets you select other models.

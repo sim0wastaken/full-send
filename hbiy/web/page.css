@@ -43,12 +43,13 @@ button:hover { background: var(--ink); color: var(--snow); }
 .pick p { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .how, .options { grid-column: 1 / -1; }
 .how { color: var(--muted); display: grid; gap: 8px; }
-.options { display: grid; grid-template-columns: inherit; gap: 20px; }
-.options label { display: grid; gap: 6px; }
-.options input {
+.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.options label { display: grid; grid-template-rows: auto 1fr auto; gap: 6px; min-width: 0; }
+.options input, .options select {
   font: inherit; color: var(--ink); background: var(--raised); border: 2px solid var(--ink);
   border-radius: 0; padding: 8px 12px; min-height: 44px; width: 100%; min-width: 0;
 }
+.options select { font-size: 0.875rem; }
 small { font-size: 0.875rem; color: var(--muted); }
 ::placeholder { color: var(--muted); opacity: 1; }
 
@@ -90,9 +91,12 @@ body[data-state="reading"] #verdict { visibility: hidden; }
   header { order: -2; }
   .verdict, #status { order: -1; }
 }
+@media (max-width: 1039px) {
+  .options { grid-template-columns: 1fr; }
+}
 @media (max-width: 640px) {
   main { padding: 32px 20px 48px; gap: 32px; }
-  .ask, .options { grid-template-columns: 1fr; }
+  .ask { grid-template-columns: 1fr; }
 }
 @media (hover: none) and (pointer: coarse) and (max-width: 640px) {
   .ask { display: none; }

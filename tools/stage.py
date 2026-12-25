@@ -33,6 +33,9 @@ def stage(out):
         return (ROOT / name).read_text(encoding="utf-8")
     for adapter, name in (("claude","CLAUDE.md"),("codex","AGENTS.md"),("gemini","GEMINI.md")):
         write("global/" + name, read(f"policy/{adapter}.md").strip() + "\n\n" + read("policy/GLOBAL.md"))
+    for skill in sorted((ROOT / "skills").glob("*/SKILL.md")):
+        write(f"global/skills/{skill.parent.name}/SKILL.md", read(f"skills/{skill.parent.name}/SKILL.md"))
+    write("global/skills/LICENSE.tstack", read("skills/LICENSE.tstack"))
     write("project/AGENTS.md", read("policy/project.md"))
     for name in ("CLAUDE.md","GEMINI.md"):
         write("project/" + name, "Read AGENTS.md in this directory before working.\n")

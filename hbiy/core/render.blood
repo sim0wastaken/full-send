@@ -56,7 +56,7 @@ pub fn terminal(r: Report, color: bool) -> str {
         out.push("  ${c.bold}${archetype(v)}${c.off}\n")
     }
     out.push("  ${tagline(v)}\n")
-    out.push("\n  ${c.dim}Fleet size, not scored: ${count(t.sessions, "agent")}, ${r.crowd.peak_agents} at once at the peak, ${count(t.usage.processed(), "token")}, ${short(r.crowd.peak_hour_tokens)} in the busiest hour.${c.off}\n")
+    out.push("\n  ${c.dim}Fleet size, not scored: ${count(t.sessions, "agent")}, ${count(t.threads, "thread")} with human prompts, ${count(t.auto_sessions, "session")} without human prompts, ${r.crowd.peak_agents} at once at the peak, ${count(t.usage.processed(), "token")}, ${short(r.crowd.peak_hour_tokens)} in the busiest hour.${c.off}\n")
     for a in ranked(v) {
         out.push("\n  ${c.bold}${pad(a.label(), 18)}${c.off} ")
         if v.pain(a) is .Some(p) {
@@ -73,6 +73,7 @@ pub fn terminal(r: Report, color: bool) -> str {
             let (name, tokens) = w
             out.push("  ${left(percent(tokens, t.usage.processed()), 6)}  ${pad(name, 34)}${left(short(tokens), 7)}\n")
         }
+        out.push("  ${c.dim}Fresh input, cache writes and output: ${short(t.usage.billable())} (${percent(t.usage.billable(), t.usage.processed())} of processed).${c.off}\n")
     }
     out.push("\n  ${c.dim}Read ${count(g.files, "file")} and ${short(g.lines)} lines: ${short(g.used_lines)} held messages, tool results or usage, the rest is bookkeeping.${c.off}\n")
     out.push(gaps(g, c))
@@ -123,7 +124,8 @@ pub const WORTH_FIXING: u64 = 15
 
 pub fn fixes(r: Report) -> str {
     let v = judge(r)
-    let out = "# Fix your fleet\n\nWorst habit first. Paste one block into `AGENTS.md` or `CLAUDE.md`, commit it, and test it before adding another. Every number below comes from your own logs.\n"
+    let t = r.tally
+    let out = "# Fix your fleet\n\nWorst habit first. Paste one block into `AGENTS.md`, `CLAUDE.md` or `GLOBAL.md`, commit it, and test it before adding another. Every number below comes from your own logs.\n"
     let any = false
     for a in ranked(v) {
         let pain = v.pain(a) ?? 0
@@ -132,10 +134,24 @@ pub fn fixes(r: Report) -> str {
         out.push("\n## ${a.fix_title()}\n\n")
         for line in a.evidence(r) { out.push("> $line\n") }
         out.push("\n```md\n")
-        for rule in a.rules() { out.push("- $rule\n") }
+        for rule in a.rules(r) { out.push("- $rule\n") }
         out.push("```\n\n${a.target(r)}\n")
     }
+    if t.gate_repeats >= 10 || t.polls >= 5 {
+        any = true
+        out.push("\n## Cut redundant checks and polling\n\n")
+        out.push("> Checks/builds: ${count(t.gate_runs, "run")} (${short(t.gate_fails)} failed, ${short(t.gate_repeats)} repeated without a recorded edit).\n")
+        out.push("> Watch commands or long sleeps: ${short(t.polls)}.\n")
+        out.push("\n```md\n")
+        if t.gate_repeats >= 10 {
+            out.push("- Scope checks to the actual diff and run one consistent verification pass on the final candidate instead of repeating full suites without code changes or duplicating gates across subagent and parent.\n")
+        }
+        if t.polls >= 5 {
+            out.push("- Never burn tool calls on sleep or --watch polling loops. Wait for host completion events or blocking wait tools.\n")
+        }
+        out.push("```\n\nCurrent: ${short(t.gate_repeats)} check reruns without a recorded edit, ${short(t.polls)} watch commands or long sleeps. Target: zero polling loops and under 5% redundant check reruns.\n")
+    }
     if !any { out.push("\nNothing crossed the threshold. Leave your rules alone.\n") }
-    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Rule change date\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the habit got worse, rewrite or remove the rule. If it is too close to call, give it more time or more sessions. If it got better, keep it.\n")
+    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Rule change date\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule (checks `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GLOBAL.md` and `policy/GLOBAL.md`).\n\nIf the habit got worse, rewrite or remove the rule. If it is too close to call, give it more time or more sessions. If it got better, keep it.\n")
     out
 }

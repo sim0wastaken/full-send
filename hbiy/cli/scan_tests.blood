@@ -143,8 +143,8 @@ test "no logs is a report, not a crash" {
 }
 
 test "flags" {
-    let o = hbiy.cli.parse_options(["--days", "14", "--skip", "Ac_me", "--out", "x", "--models"], "/h")?
-    assert o.days == 14 && o.skip == ["ac-me"] && o.out == .Some("x") && o.models && o.codex == ["/h/.codex/sessions", "/h/.codex/archived_sessions"]
+    let o = hbiy.cli.parse_options(["--days", "14", "--skip", "Ac_me", "--out", "x", "--models", "--json"], "/h")?
+    assert o.days == 14 && o.skip == ["ac-me"] && o.out == .Some("x") && o.models && o.json && o.codex == ["/h/.codex/sessions", "/h/.codex/archived_sessions"]
     assert hbiy.cli.parse_options(["--compare", "14"], "/h")?.compare is .Days { days: 14 }
     assert hbiy.cli.parse_options(["--compare", "2026-12-10"], "/h")?.compare is .Date { at: 1_796_860_800 }
     for bad in [["--days", "0"], ["--compare", "soon"], ["--skip", ""], ["--skip", "/"], ["--compare", "2026-02-30"]] {
