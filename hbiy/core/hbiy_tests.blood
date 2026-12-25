@@ -279,7 +279,7 @@ priv fn tidy(c: hbiy.Card) -> bool {
     for _ in 0..hbiy.CARD_W * hbiy.CARD_H { grid.push_byte(0) }
     for q in c.rects {
         if q.x + q.w > hbiy.CARD_W || q.y + q.h > hbiy.CARD_H { return false }
-        if q.ink is .Rust || q.ink is .Night { continue }
+        if q.ink is .Snow || q.ink is .Shade { continue }
         for y in q.y..q.y + q.h {
             for x in q.x..q.x + q.w {
                 let i = y * hbiy.CARD_W + x

@@ -1,41 +1,42 @@
 :root {
-  --ground: #0c0a0a;
-  --raised: #1a1413;
-  --line: #3a1815;
-  --text: #f4ecdf;
-  --muted: #b3a698;
-  --blood: #ff2b2b;
+  --snow: #fafaf8;
+  --raised: #ffffff;
+  --shade: #e2e2dc;
+  --ink: #0a0a0a;
+  --muted: #5c5c57;
+  --orange: #e35b2d;
 }
 * { box-sizing: border-box; margin: 0; }
-html { background: var(--ground); border-top: 8px solid var(--blood); }
+html { background: var(--snow); }
 body {
-  color: var(--text);
+  color: var(--ink);
   font: 16px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   -webkit-text-size-adjust: 100%;
 }
-main { max-width: 1000px; margin: 0 auto; padding: 48px 20px 64px; display: grid; gap: 40px; }
+main { max-width: 1200px; margin: 0 auto; padding: 56px 24px 64px; display: grid; gap: 40px; }
 main > * { min-width: 0; }
 h1 { font-size: clamp(2.1rem, 8vw, 4.75rem); line-height: 1.05; letter-spacing: -0.05em; text-wrap: balance; }
 header p { margin-top: 20px; font-size: 1.125rem; max-width: 58ch; }
 h2 { font-size: 1.25rem; line-height: 1.3; }
 p { max-width: 68ch; text-wrap: pretty; }
-a { color: inherit; text-decoration-color: var(--blood); text-decoration-thickness: 2px; text-underline-offset: 4px; }
-a:hover { color: var(--blood); }
-code { font: inherit; color: var(--text); overflow-wrap: anywhere; }
-kbd { font: inherit; border: 1px solid var(--muted); border-radius: 4px; padding: 0 5px; margin-right: 3px; }
+a { color: inherit; text-decoration-color: var(--orange); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+a:hover { text-decoration-color: var(--ink); }
+code { font: inherit; color: var(--ink); overflow-wrap: anywhere; }
+kbd { font: inherit; border: 1px solid var(--ink); border-radius: 4px; padding: 0 5px; margin-right: 3px; }
 
 button, .button {
-  font: inherit; font-weight: 700; color: var(--text); background: var(--raised);
-  border: 1px solid var(--muted); border-radius: 4px; min-height: 44px; padding: 8px 18px;
+  font: inherit; font-weight: 700; color: var(--ink); background: var(--raised);
+  border: 2px solid var(--ink); border-radius: 0; min-height: 44px; padding: 8px 18px;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
 }
-button:hover { border-color: var(--text); }
-.button { width: 100%; min-height: 64px; background: var(--blood); border-color: var(--blood); color: var(--ground); font-size: 1.125rem; position: relative; }
-.button:hover { background: var(--text); border-color: var(--text); }
+button:hover { background: var(--ink); color: var(--snow); }
+.button { width: 100%; min-height: 64px; background: var(--orange); font-size: 1.125rem; position: relative; box-shadow: 4px 4px 0 var(--ink); }
+.button:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+.button:active { transform: translate(4px, 4px); box-shadow: none; }
 .button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .button input::file-selector-button { cursor: pointer; }
-.quiet { min-height: 32px; padding: 2px 10px; font-size: 0.875rem; font-weight: 400; }
-:focus-visible, .button:has(:focus-visible) { outline: 3px solid var(--text); outline-offset: 3px; }
+.quiet { min-height: 32px; padding: 2px 10px; font-size: 0.875rem; font-weight: 400; border-width: 1px; }
+:focus-visible, .button:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
 #verdict:focus { outline: none; }
 
 .ask { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
@@ -45,8 +46,8 @@ button:hover { border-color: var(--text); }
 .options { display: grid; grid-template-columns: inherit; gap: 20px; }
 .options label { display: grid; gap: 6px; }
 .options input {
-  font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--muted);
-  border-radius: 4px; padding: 8px 12px; min-height: 44px; width: 100%; min-width: 0;
+  font: inherit; color: var(--ink); background: var(--raised); border: 2px solid var(--ink);
+  border-radius: 0; padding: 8px 12px; min-height: 44px; width: 100%; min-width: 0;
 }
 small { font-size: 0.875rem; color: var(--muted); }
 ::placeholder { color: var(--muted); opacity: 1; }
@@ -54,7 +55,7 @@ small { font-size: 0.875rem; color: var(--muted); }
 #status { font-variant-numeric: tabular-nums; }
 #status:empty { display: none; }
 .verdict { display: grid; gap: 14px; }
-#card { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+#card { width: 100%; height: auto; display: block; border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 summary { font-size: 1.25rem; font-weight: 700; cursor: pointer; min-height: 44px; display: list-item; align-content: center; }
 .fixes, #rules article { display: grid; gap: 14px; }
@@ -64,11 +65,11 @@ h3 { font-size: 1.125rem; }
 .actions { align-items: center; }
 pre {
   font: 14px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  background: var(--raised); padding: 18px; overflow: auto; max-height: 70vh; border-left: 4px solid var(--blood);
+  background: var(--raised); padding: 18px; overflow: auto; max-height: 70vh; border: 2px solid var(--ink);
 }
 #rules pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .proof { display: grid; gap: 10px; }
-footer { color: var(--muted); border-top: 1px solid var(--line); padding-top: 20px; }
+footer { color: var(--muted); border-top: 2px solid var(--ink); padding-top: 20px; }
 .phone { display: none; }
 
 body[data-state="idle"] .yours, body[data-state="reading"] .yours, body:is([data-state="judged"], [data-state="compared"]) .mine { display: none; }
@@ -76,8 +77,21 @@ body:not([data-state="judged"]) .fixes { display: none; }
 body[data-state="reading"] #card { opacity: 0.35; }
 body[data-state="reading"] #verdict { visibility: hidden; }
 
+/* The example and your result share one spot, so picking another folder never moves the page. */
+@media (min-width: 960px) {
+  main { grid-template-columns: 5fr 7fr; column-gap: 48px; }
+  main > * { grid-column: 1 / -1; }
+  header { grid-area: 1 / 1; align-self: center; }
+  #status { grid-row: 2; }
+  .verdict { grid-column: 2; grid-row: 1; }
+  h1 { font-size: 4rem; }
+}
+@media (max-width: 959px) {
+  header { order: -2; }
+  .verdict, #status { order: -1; }
+}
 @media (max-width: 640px) {
-  main { padding-top: 32px; gap: 32px; }
+  main { padding: 32px 20px 48px; gap: 32px; }
   .ask, .options { grid-template-columns: 1fr; }
 }
 @media (hover: none) and (pointer: coarse) and (max-width: 640px) {
