@@ -1,0 +1,83 @@
+/// Report to text: the terminal page and the paste-ready fix pack.
+namespace hbiy
+
+const RED: str = "\x1b[38;5;196m"
+const BOLD: str = "\x1b[1m"
+const DIM: str = "\x1b[2m"
+const OFF: str = "\x1b[0m"
+
+/// Axes from most to least painful, unknown ones last.
+pub fn ranked(v: Verdict) -> Vec<Axis> {
+    let out: Vec<Axis> = []
+    for a in AXES { out.push(a) }
+    out.sort_by { a, b => (v.pain(b) ?? 0).cmp(v.pain(a) ?? 0) }
+    out
+}
+
+priv fn bar(pain: u64) -> str {
+    let out = ""
+    let full = (pain + 4) / 5
+    for i in 0..20 { out.push(if i < full { "█" } else { "░" }) }
+    out
+}
+
+priv fn pad(text: str, width: u64) -> str {
+    let out = text.clone()
+    for _ in std.num.min(text.len(), width)..width { out.push(" ") }
+    out
+}
+
+pub fn terminal(r: Report, color: bool) -> str {
+    let red = if color { RED } else { "" }
+    let bold = if color { BOLD } else { "" }
+    let dim = if color { DIM } else { "" }
+    let off = if color { OFF } else { "" }
+    let v = judge(r)
+    let c = r.coverage
+    let out = "\n  ${bold}HOW BAD IS YOURS?${off}\n"
+    out.push("  ${dim}${gigabytes(c.bytes)} of agent logs, ${short(c.lines)} lines, ${short(r.tally.sessions)} agents, ${r.crowd.active_days} days. Read in ${seconds(c.elapsed_ms)}.${off}\n\n")
+    if v.score is .Some(score) {
+        let grade = v.grade() ?? .F
+        out.push("  ${red}${bold}$score/100  GRADE ${grade.letter()}  ${off}${bold}${archetype(v)}${off}\n")
+    } else {
+        out.push("  ${bold}${archetype(v)}${off}\n")
+    }
+    out.push("  ${tagline(v)}\n")
+    for a in ranked(v) {
+        out.push("\n  ${bold}${pad(a.label(), 18)}${off} ")
+        if v.pain(a) is .Some(p) {
+            out.push("${red}${bar(p)}${off} $p\n")
+        } else {
+            out.push("${dim}not enough data${off}\n")
+            continue
+        }
+        for line in a.evidence(r) { out.push("  $line\n") }
+    }
+    out.push("\n  ${dim}${short(r.tally.usage.context() + r.tally.usage.output)} tokens processed over ${short(r.tally.calls)} calls. Higher score is worse.${off}\n")
+    if c.bad_lines + c.unreadable + c.skipped > 0 {
+        out.push("  ${dim}Left out: ${c.bad_lines} malformed lines, ${c.unreadable} unreadable files, ${c.skipped} files you skipped.${off}\n")
+    }
+    out
+}
+
+/// Axes under this are fine; rules nobody needs only grow the context tax.
+pub const WORTH_FIXING: u64 = 15
+
+pub fn fixes(r: Report) -> str {
+    let v = judge(r)
+    let out = "# Fix your fleet\n\nPaste the rules into `AGENTS.md` or `CLAUDE.md`. Worst habit first. Every number comes from your own logs.\n"
+    let any = false
+    for a in ranked(v) {
+        let pain = v.pain(a) ?? 0
+        if pain < WORTH_FIXING { continue }
+        any = true
+        out.push("\n## ${a.fix_title()}\n\n")
+        for line in a.evidence(r) { out.push("> $line\n") }
+        out.push("\n```md\n")
+        for rule in a.rules() { out.push("- $rule\n") }
+        out.push("```\n\n${a.target(r)}\n")
+    }
+    if !any { out.push("\nNothing crossed the line. Leave your config alone.\n") }
+    out.push("\n## Check that it worked\n\n```sh\nhbiy --days 14\n```\n\nRun it two weeks after changing the rules. If a number didn't move, delete the rule. It's only costing you context.\n")
+    out
+}

@@ -1,0 +1,19 @@
+namespace hbiy.cli
+
+/// Fills the card's rectangles in order and encodes the result.
+pub fn png(rects: Vec<hbiy.Rect>) -> Vec<u8> fails { image.Error } {
+    let w = hbiy.CARD_W
+    let pixels: Vec<u8> = Vec.filled(w * hbiy.CARD_H * 4, 255)
+    for r in rects {
+        let rgb = r.ink.rgb()
+        for y in r.y..r.y + r.h {
+            for x in r.x..r.x + r.w {
+                let at = (y * w + x) * 4
+                pixels[at] = (rgb >> 16).to_u8()
+                pixels[at + 1] = (rgb >> 8).to_u8()
+                pixels[at + 2] = rgb.to_u8()
+            }
+        }
+    }
+    image.png_encode(image.Image { w: w.to_u32(), h: hbiy.CARD_H.to_u32(), pixels })?
+}

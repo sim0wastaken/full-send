@@ -1,0 +1,135 @@
+/// hbiy: read your own agent logs, get judged, get the rules that fix it.
+namespace hbiy.cli
+
+const USAGE: str = """
+    hbiy: how bad is your agent fleet?
+
+      hbiy                 judge every Claude Code and Codex log on this machine
+      hbiy --days 14       only the last 14 days
+      hbiy --out DIR       also write hbiy-card.png, hbiy-card.svg and hbiy-fixes.md
+      hbiy --skip WORD     ignore projects whose path contains WORD (repeatable)
+      hbiy --claude DIR    read Claude Code logs from DIR
+      hbiy --codex DIR     read Codex logs from DIR
+
+    Read-only and offline. Output has counts and canned sentences, never your text.
+
+    """
+
+pub struct Options {
+    pub days: u64
+    pub out: Option<str>
+    pub skip: Vec<str>
+    pub claude: str
+    pub codex: str
+    pub help: bool
+}
+
+@derive(Show)
+pub enum Usage { UnknownFlag { flag: str }, MissingValue { flag: str }, BadDays }
+
+pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
+    let o = Options {
+        days: 0, out: .None, skip: [], claude: "$home/.claude/projects", codex: "$home/.codex/sessions", help: false,
+    }
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = args[i].clone()
+        i += 1
+        if flag == "--help" || flag == "-h" {
+            o.help = true
+            continue
+        }
+        if !(flag == "--days" || flag == "--out" || flag == "--skip" || flag == "--claude" || flag == "--codex") {
+            fail .UnknownFlag { flag }
+        }
+        let .Some(value) = args.get_cloned(i) else { fail .MissingValue { flag } }
+        i += 1
+        if flag == "--days" {
+            o.days = std.num.parse_u64(value) catch { _ => fail .BadDays }
+            if o.days == 0 || o.days > 36_500 { fail .BadDays }
+        } else if flag == "--out" {
+            o.out = .Some(value)
+        } else if flag == "--skip" {
+            o.skip.push(value.lower())
+        } else if flag == "--claude" {
+            o.claude = value
+        } else {
+            o.codex = value
+        }
+    }
+    o
+}
+
+/// Scans both sources and folds every file into one `Report`.
+pub fn examine(o: Options, now: u64) -> hbiy.Report needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let started = std.perf.now_ns()
+    let since = if o.days == 0 { 0 } else { now - std.num.min(now, o.days * 86_400) }
+    let files: Vec<LogFile> = []
+    let cover = hbiy.Coverage { workers: std.tasks.Tasks.width() }
+    cover.skipped += discover(o.claude, .Claude, since, o.skip, mut files)?
+    cover.skipped += discover(o.codex, .Codex, since, o.skip, mut files)?
+    files.sort_by { a, b => b.size.cmp(a.size) }
+    let slices = std.tasks.par_map_dynamic(files, 1) { f => autopsy(f, since, o.skip) }
+    let tally = hbiy.Tally {}
+    let beats: Vec<hbiy.Beat> = []
+    let touches: Vec<hbiy.Touch> = []
+    for i in 0..slices.len() {
+        let s = slices[i]
+        if s.skipped {
+            cover.skipped += 1
+            continue
+        }
+        cover.files += 1
+        cover.bytes += s.bytes
+        cover.lines += s.lines
+        cover.bad_lines += s.bad
+        if s.unreadable { cover.unreadable += 1 }
+        tally = tally.merge(s.tally)
+        for b in s.beats { beats.push(hbiy.Beat { agent: i, ..b }) }
+        for t in s.touches { touches.push(hbiy.Touch { agent: i, ..t }) }
+    }
+    let crowd = hbiy.crowd_of(mut beats, mut touches)
+    cover.elapsed_ms = (std.perf.now_ns() - started) / 1_000_000
+    hbiy.Report { coverage: cover, tally, crowd }
+}
+
+priv fn export(r: hbiy.Report, dir: str) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write_atomic(std.path.join(dir, "hbiy-card.svg"), hbiy.svg(r))?
+    std.sys.Fs.write_atomic(std.path.join(dir, "hbiy-card.png"), png(hbiy.card(r))?)?
+    std.sys.Fs.write_atomic(std.path.join(dir, "hbiy-fixes.md"), hbiy.fixes(r))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let o = parse_options(std.os.args(), std.sys.Env.var("HOME") ?? "")?
+            if o.help {
+                std.sys.Stdio.write_out(USAGE)?
+                return 0
+            }
+            let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
+            let r = examine(o, now)?
+            let color = std.sys.Stdio.is_tty(1) && std.sys.Env.var("NO_COLOR") is .None
+            std.sys.Stdio.write_out(hbiy.terminal(r, color))?
+            if o.out is .Some(dir) {
+                export(r, dir)?
+                std.sys.Stdio.write_out("\n  Wrote hbiy-card.png, hbiy-card.svg and hbiy-fixes.md.\n\n")?
+            } else {
+                std.sys.Stdio.write_out("\n  Get the card and the fixes: hbiy --out .\n\n")?
+            }
+            0
+        } catch {
+            Usage.UnknownFlag { flag } => complain("I don't know $flag. Try --help."),
+            Usage.MissingValue { flag } => complain("$flag needs a value."),
+            Usage.BadDays => complain("--days takes a whole number from 1 to 36500."),
+            std.sys.IoError { .. } => complain("Couldn't read the logs or write the output folder."),
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => complain("Couldn't encode the card."),
+        }
+    }
+}
+
+priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hbiy: $message")
+    1
+}

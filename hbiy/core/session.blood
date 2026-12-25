@@ -1,0 +1,310 @@
+/// The behaviour state machine. One `Session` per log file consumes `Event`s in order.
+namespace hbiy
+
+/// Counters for any set of sessions. Merging is field-wise, so scan order can't change a result.
+@derive(Copy, Eq, Show)
+pub struct Tally {
+    pub sessions: u64 = 0
+    pub threads: u64 = 0
+    pub human_prompts: u64 = 0
+    pub machine_prompts: u64 = 0
+    pub closings: u64 = 0
+    pub claims: u64 = 0
+    pub answered: u64 = 0
+    pub pushbacks: u64 = 0
+    pub chases: u64 = 0
+    pub interrupts: u64 = 0
+    pub compactions: u64 = 0
+    pub dead_ends: u64 = 0
+    pub acts: u64 = 0
+    pub outcomes: u64 = 0
+    pub fails: u64 = 0
+    pub spirals: u64 = 0
+    pub longest_spiral: u64 = 0
+    pub retries: u64 = 0
+    pub edits: u64 = 0
+    pub reverts: u64 = 0
+    pub files: u64 = 0
+    pub hot_files: u64 = 0
+    pub hottest_file: u64 = 0
+    pub calls: u64 = 0
+    pub usage: Usage = Usage {}
+    pub cold_calls: u64 = 0
+    pub cold_tokens: u64 = 0
+    pub cold_switch: u64 = 0
+    pub cold_idle: u64 = 0
+    pub whales: u64 = 0
+    pub squeaks: u64 = 0
+    pub squeak_tokens: u64 = 0
+    pub spiral_calls: u64 = 0
+    pub spiral_tokens: u64 = 0
+    pub frontier_calls: u64 = 0
+    pub frontier_errands: u64 = 0
+    pub errand_tokens: u64 = 0
+    pub cheap_calls: u64 = 0
+}
+
+pub fn Tally.merge(a: Tally, b: Tally) -> Tally {
+    Tally {
+        sessions: a.sessions + b.sessions,
+        threads: a.threads + b.threads,
+        human_prompts: a.human_prompts + b.human_prompts,
+        machine_prompts: a.machine_prompts + b.machine_prompts,
+        closings: a.closings + b.closings,
+        claims: a.claims + b.claims,
+        answered: a.answered + b.answered,
+        pushbacks: a.pushbacks + b.pushbacks,
+        chases: a.chases + b.chases,
+        interrupts: a.interrupts + b.interrupts,
+        compactions: a.compactions + b.compactions,
+        dead_ends: a.dead_ends + b.dead_ends,
+        acts: a.acts + b.acts,
+        outcomes: a.outcomes + b.outcomes,
+        fails: a.fails + b.fails,
+        spirals: a.spirals + b.spirals,
+        longest_spiral: std.num.max(a.longest_spiral, b.longest_spiral),
+        retries: a.retries + b.retries,
+        edits: a.edits + b.edits,
+        reverts: a.reverts + b.reverts,
+        files: a.files + b.files,
+        hot_files: a.hot_files + b.hot_files,
+        hottest_file: std.num.max(a.hottest_file, b.hottest_file),
+        calls: a.calls + b.calls,
+        usage: Usage {
+            fresh: a.usage.fresh + b.usage.fresh,
+            written: a.usage.written + b.usage.written,
+            cached: a.usage.cached + b.usage.cached,
+            output: a.usage.output + b.usage.output,
+        },
+        cold_calls: a.cold_calls + b.cold_calls,
+        cold_tokens: a.cold_tokens + b.cold_tokens,
+        cold_switch: a.cold_switch + b.cold_switch,
+        cold_idle: a.cold_idle + b.cold_idle,
+        whales: a.whales + b.whales,
+        squeaks: a.squeaks + b.squeaks,
+        squeak_tokens: a.squeak_tokens + b.squeak_tokens,
+        spiral_calls: a.spiral_calls + b.spiral_calls,
+        spiral_tokens: a.spiral_tokens + b.spiral_tokens,
+        frontier_calls: a.frontier_calls + b.frontier_calls,
+        frontier_errands: a.frontier_errands + b.frontier_errands,
+        errand_tokens: a.errand_tokens + b.errand_tokens,
+        cheap_calls: a.cheap_calls + b.cheap_calls,
+    }
+}
+
+/// Consecutive failed tool results that make a spiral.
+pub const SPIRAL: u64 = 3
+/// Edits to one file in one session that make it hot.
+pub const HOT: u64 = 8
+/// Context a call must carry before a cache miss or a tiny answer is worth reporting.
+pub const HEAVY: u64 = 50_000
+pub const WHALE: u64 = 150_000
+pub const SQUEAK: u64 = 200
+/// The shortest prompt-cache lifetime. A colder gap than this explains a miss.
+pub const IDLE: u64 = 300
+pub const SLOT: u64 = 300
+pub const HOUR: u64 = 3_600
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase {
+    Quiet
+    Working
+    Claimed
+    Rested
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Turn { Ask { reply: Reply }, Machine, Claim, Rest, Work, Stop }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Verdicts {
+    pub phase: Phase = Phase.Quiet
+    pub claims: u64 = 0
+    pub answered: u64 = 0
+    pub pushbacks: u64 = 0
+    pub chases: u64 = 0
+}
+
+/// The transition every "done" statistic depends on. Pure, so the model checker can walk it.
+pub fn advance(v: Verdicts, t: Turn) -> Verdicts {
+    let claimed = v.phase is .Claimed
+    match t {
+        .Ask(reply) => if claimed {
+            Verdicts {
+                phase: .Working,
+                answered: v.answered + 1,
+                pushbacks: v.pushbacks + (if reply is .Pushback { 1 } else { 0 }),
+                chases: v.chases + (if reply is .Chase { 1 } else { 0 }),
+                ..v
+            }
+        } else {
+            Verdicts { phase: .Working, ..v }
+        },
+        .Machine | .Work | .Stop => Verdicts { phase: .Working, ..v },
+        .Claim => Verdicts { phase: .Claimed, claims: v.claims + (if claimed { 0 } else { 1 }), ..v },
+        .Rest => Verdicts { phase: if claimed { .Claimed } else { .Rested }, ..v },
+    }
+}
+
+/// One agent was busy in one five-minute slot. The scanner numbers the agents.
+@derive(Copy)
+pub struct Beat { pub slot: u64, pub tokens: u64, pub agent: u64 = 0 }
+
+/// One agent edited one file in one hour.
+@derive(Copy)
+pub struct Touch { pub file: u64, pub hour: u64, pub agent: u64 = 0 }
+
+pub struct Session {
+    priv since: u64
+    priv verdicts: Verdicts
+    priv streak: u64
+    priv context: u64
+    priv last_call: u64
+    priv last_model: u64
+    priv failed: u64
+    priv inflight: Map<u64, u64>
+    priv edited: Map<u64, u64>
+    priv forwards: Set<u64>
+    pub tally: Tally
+    pub beats: Vec<Beat>
+    pub touches: Vec<Touch>
+}
+
+/// Events before `since` (Unix seconds) are ignored.
+pub fn Session.new(since: u64) -> Session {
+    Session {
+        since, verdicts: Verdicts {}, streak: 0, context: 0,
+        last_call: 0, last_model: 0, failed: 0, inflight: Map.new(), edited: Map.new(), forwards: Set.new(),
+        tally: Tally {}, beats: [], touches: [],
+    }
+}
+
+pub fn Session.step(mut s: Session, e: Event) {
+    if e.at < s.since { return }
+    match e.signal {
+        .Prompt { voice, reply } => {
+            if voice is .Human {
+                s.tally.human_prompts += 1
+                s.verdicts = advance(s.verdicts, .Ask(reply))
+            } else {
+                s.tally.machine_prompts += 1
+                s.verdicts = advance(s.verdicts, .Machine)
+            }
+        },
+        .Closing { claim } => {
+            s.tally.closings += 1
+            s.verdicts = advance(s.verdicts, if claim { .Claim } else { .Rest })
+        },
+        .Interrupted => {
+            s.tally.interrupts += 1
+            s.verdicts = advance(s.verdicts, .Stop)
+        },
+        .Compacted => {
+            s.tally.compactions += 1
+            s.context = 0
+        },
+        .Act { id, print } => {
+            s.tally.acts += 1
+            if print == s.failed { s.tally.retries += 1 }
+            s.failed = 0
+            s.inflight.insert(id, print)
+            s.verdicts = advance(s.verdicts, .Work)
+        },
+        .Outcome { id, ok } => s.outcome(id, ok),
+        .Edit { file, forward, inverse } => s.edit(e.at, file, forward, inverse),
+        .Call { tier, model, usage, errand } => s.call(e.at, tier, model, usage, errand),
+    }
+}
+
+priv fn Session.outcome(mut s: Session, id: u64, ok: bool) {
+    let print = s.inflight.remove(id) ?? 0
+    s.tally.outcomes += 1
+    if ok {
+        s.streak = 0
+        return
+    }
+    s.tally.fails += 1
+    s.streak += 1
+    s.failed = print
+    if s.streak == SPIRAL { s.tally.spirals += 1 }
+    s.tally.longest_spiral = std.num.max(s.tally.longest_spiral, s.streak)
+}
+
+priv fn Session.edit(mut s: Session, at: u64, file: u64, forward: u64, inverse: u64) {
+    s.tally.edits += 1
+    if inverse != 0 && s.forwards.contains(inverse) { s.tally.reverts += 1 }
+    if forward != 0 { let _ = s.forwards.insert(forward) }
+    let n = (s.edited.lookup(file) ?? 0) + 1
+    if n == 1 { s.tally.files += 1 }
+    if n == HOT { s.tally.hot_files += 1 }
+    s.tally.hottest_file = std.num.max(s.tally.hottest_file, n)
+    s.edited.insert(file, n)
+    let hour = at / HOUR
+    for i in 0..s.touches.len() {
+        if s.touches[i].file == file && s.touches[i].hour == hour { return }
+    }
+    s.touches.push(Touch { file, hour })
+}
+
+priv fn Session.call(mut s: Session, at: u64, tier: Tier, model: u64, usage: Usage, errand: bool) {
+    let context = usage.context()
+    let processed = context + usage.output
+    s.tally.calls += 1
+    s.tally.usage = Usage {
+        fresh: s.tally.usage.fresh + usage.fresh,
+        written: s.tally.usage.written + usage.written,
+        cached: s.tally.usage.cached + usage.cached,
+        output: s.tally.usage.output + usage.output,
+    }
+    if s.context >= HEAVY && context >= HEAVY && usage.cached * 2 < context {
+        s.tally.cold_calls += 1
+        s.tally.cold_tokens += context - usage.cached
+        if model != s.last_model {
+            s.tally.cold_switch += 1
+        } else if at >= s.last_call + IDLE {
+            s.tally.cold_idle += 1
+        }
+    }
+    if context >= WHALE {
+        s.tally.whales += 1
+        if usage.output < SQUEAK {
+            s.tally.squeaks += 1
+            s.tally.squeak_tokens += context
+        }
+    }
+    if s.streak >= SPIRAL {
+        s.tally.spiral_calls += 1
+        s.tally.spiral_tokens += processed
+    }
+    if tier is .Frontier {
+        s.tally.frontier_calls += 1
+        if errand {
+            s.tally.frontier_errands += 1
+            s.tally.errand_tokens += processed
+        }
+    }
+    if tier is .Cheap { s.tally.cheap_calls += 1 }
+    s.context = context
+    s.last_call = at
+    s.last_model = model
+    let slot = at / SLOT
+    let n = s.beats.len()
+    if n > 0 && s.beats[n - 1].slot == slot {
+        s.beats[n - 1] = Beat { slot, tokens: s.beats[n - 1].tokens + processed }
+    } else {
+        s.beats.push(Beat { slot, tokens: processed })
+    }
+}
+
+/// Folds the end state in. A thread a human started that stopped mid-work is a dead end.
+pub fn Session.finish(mut s: Session) {
+    s.tally.claims = s.verdicts.claims
+    s.tally.answered = s.verdicts.answered
+    s.tally.pushbacks = s.verdicts.pushbacks
+    s.tally.chases = s.verdicts.chases
+    if s.tally.calls > 0 { s.tally.sessions = 1 }
+    if s.tally.human_prompts > 0 {
+        s.tally.threads = 1
+        if s.verdicts.phase is .Working { s.tally.dead_ends = 1 }
+    }
+}

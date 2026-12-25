@@ -1,0 +1,10 @@
+Package {
+    name: "hbiy.cli"
+    version: "0.1.0"
+    entry: "hbiy.cli.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "hbiy" }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

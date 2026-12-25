@@ -1,0 +1,316 @@
+/// Laws of the engine. Everything here is pure: no file, clock or process is touched.
+namespace hbiy.laws
+
+// ---- A generated transcript whose every free-text slot holds one secret ----
+
+@derive(Copy)
+struct Op { kind: u64, a: u64, b: u64, at: u64 }
+
+fn ops(mut t: std.Tape) -> Vec<Op> {
+    let at: u64 = 0
+    let out: Vec<Op> = []
+    for _ in 0..t.uint_span(1, 24) {
+        at += t.pick(900)
+        out.push(Op { kind: t.pick(9), a: t.pick(4), b: t.pick(200_000), at })
+    }
+    out
+}
+
+/// Letters that spell none of the phrases the classifier looks for.
+fn secret(mut t: std.Tape) -> str {
+    let out = "zq"
+    let letters: [u8; 6] = b"xkzqjv"
+    let b = std.bytes.Bytes.with_capacity(16)
+    for _ in 0..14 { b.push_byte(letters[t.pick(6)]) }
+    out.push(b.to_str() ?? "")
+    out
+}
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+fn stamp(at: u64) -> str {
+    let s = 100_000 + at
+    "2026-11-${two(10 + s / 86_400)}T${two(s / 3_600 % 24)}:${two(s / 60 % 60)}:${two(s % 60)}.000Z"
+}
+
+fn claude_reply(o: Op, i: u64, s: str, stop: str, block: str) -> str {
+    let usage = "\"usage\":{\"input_tokens\":${o.b},\"cache_read_input_tokens\":${o.b / (o.a + 1)},\"output_tokens\":${o.b % 700}}"
+    "{\"timestamp\":\"${stamp(o.at)}\",\"cwd\":\"/$s\",\"type\":\"assistant\",\"message\":{\"id\":\"m$i-$s\",\"model\":\"claude-opus-$s\",\"stop_reason\":\"$stop\",$usage,\"content\":[$block]}}\n"
+}
+
+fn codex_item(o: Op, i: u64, s: str, body: str) -> str {
+    "{\"timestamp\":\"${stamp(o.at)}\",\"type\":\"event_msg\",\"payload\":{\"type\":\"item_completed\",\"item\":{\"id\":\"i$i$s\",$body}}}\n"
+}
+
+fn claude_lines(ops: Vec<Op>, s: str) -> str {
+    let out = ""
+    for i in 0..ops.len() {
+        let o = ops[i]
+        let head = "\"timestamp\":\"${stamp(o.at)}\",\"cwd\":\"/$s\",\"gitBranch\":\"$s\",\"isSidechain\":false"
+        if o.kind == 0 { out.push("{$head,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"$s\"}}\n") }
+        if o.kind == 1 { out.push("{$head,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"$s is wrong $s\"}}\n") }
+        if o.kind == 2 { out.push(claude_reply(o, i, s, "end_turn", "{\"type\":\"text\",\"text\":\"Done. $s\"}")) }
+        if o.kind == 3 { out.push(claude_reply(o, i, s, "tool_use", "{\"type\":\"tool_use\",\"id\":\"t${o.a}$s\",\"name\":\"Bash\",\"input\":{\"command\":\"$s ${o.a}\"}}")) }
+        if o.kind == 4 { out.push(claude_reply(o, i, s, "tool_use", "{\"type\":\"tool_use\",\"id\":\"t${o.a}$s\",\"name\":\"Edit\",\"input\":{\"file_path\":\"/$s/${o.a}\",\"old_string\":\"$s${o.b % 2}\",\"new_string\":\"$s${(o.b + 1) % 2}\"}}")) }
+        if o.kind == 5 { out.push("{$head,\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t${o.a}$s\",\"is_error\":true,\"content\":\"$s\"}]}}\n") }
+        if o.kind == 6 { out.push("{$head,\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t${o.a}$s\",\"content\":\"$s\"}]}}\n") }
+        if o.kind == 7 { out.push("{\"type\":\"$s\",\"$s\":\"$s\"}\n") }
+        if o.kind == 8 { out.push("{$s\n") }
+    }
+    out
+}
+
+fn codex_lines(ops: Vec<Op>, s: str) -> str {
+    let out = "{\"timestamp\":\"${stamp(0)}\",\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/$s\"}}\n"
+    out.push("{\"timestamp\":\"${stamp(0)}\",\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-astra-$s\"}}\n")
+    let total: u64 = 0
+    for i in 0..ops.len() {
+        let o = ops[i]
+        if o.kind == 0 { out.push(codex_item(o, i, s, "\"type\":\"UserMessage\",\"content\":[{\"type\":\"text\",\"text\":\"$s\"}]")) }
+        if o.kind == 1 { out.push(codex_item(o, i, s, "\"type\":\"UserMessage\",\"content\":[{\"type\":\"text\",\"text\":\"whats left $s\"}]")) }
+        if o.kind == 2 { out.push(codex_item(o, i, s, "\"type\":\"AgentMessage\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"Text\",\"text\":\"Shipped $s\"}]")) }
+        if o.kind == 3 || o.kind == 5 {
+            let status = if o.kind == 3 { "completed" } else { "failed" }
+            out.push(codex_item(o, i, s, "\"type\":\"CommandExecution\",\"status\":\"$status\",\"command\":[\"$s\",\"${o.a}\"],\"aggregated_output\":\"$s\",\"parsed_cmd\":[{\"type\":\"read\",\"path\":\"$s\"}]"))
+        }
+        if o.kind == 4 { out.push(codex_item(o, i, s, "\"type\":\"FileChange\",\"changes\":{\"/$s/${o.a}\":{\"type\":\"update\",\"unified_diff\":\"$s\"}}")) }
+        if o.kind == 6 {
+            total += o.b + 1
+            let u = "{\"input_tokens\":${o.b},\"cached_input_tokens\":${o.b / (o.a + 1)},\"output_tokens\":${o.b % 700},\"total_tokens\":$total}"
+            out.push("{\"timestamp\":\"${stamp(o.at)}\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":$u,\"last_token_usage\":$u},\"rate_limits\":{\"limit_name\":\"$s\"}}}\n")
+        }
+        if o.kind == 7 { out.push("{\"type\":\"$s\"}\n") }
+        if o.kind == 8 { out.push("{$s\n") }
+    }
+    out
+}
+
+fn report_of(source: hbiy.Source, text: str) -> hbiy.Report {
+    let d = hbiy.Decoder.new(source, [])
+    let s = hbiy.Session.new(0)
+    let cover = hbiy.Coverage { files: 1, bytes: text.len(), elapsed_ms: 1, workers: 1 }
+    let events: Vec<hbiy.Event> = []
+    for l in text.lines() {
+        cover.lines += 1
+        let ok = try d.line(l, mut events)
+        if ok.is_err() { cover.bad_lines += 1 }
+        for e in events { s.step(e) }
+        events.clear()
+    }
+    d.finish(mut events)
+    for e in events { s.step(e) }
+    s.finish()
+    let crowd = hbiy.crowd_of(mut s.beats, mut s.touches)
+    hbiy.Report { coverage: cover, tally: s.tally, crowd }
+}
+
+fn outputs(r: hbiy.Report) -> str { "${hbiy.terminal(r, true)}${hbiy.fixes(r)}${hbiy.svg(r)}" }
+
+fn private_for(source: hbiy.Source, mut t: std.Tape) -> bool {
+    let plan = ops(mut t)
+    let a = secret(mut t)
+    let b = secret(mut t)
+    let left = if source is .Claude { claude_lines(plan, a) } else { codex_lines(plan, a) }
+    let right = if source is .Claude { claude_lines(plan, b) } else { codex_lines(plan, b) }
+    let ra = report_of(source, left)
+    let shown = outputs(ra)
+    ra == report_of(source, right) && !shown.contains(a) && !shown.contains("zq")
+}
+
+test "privacy: swapping every secret in a Claude log changes nothing in the output" {
+    verify.property(seed: 7, trials: 400) { mut t => private_for(.Claude, mut t) }
+}
+
+test "privacy: swapping every secret in a Codex log changes nothing in the output" {
+    verify.property(seed: 8, trials: 400) { mut t => private_for(.Codex, mut t) }
+}
+
+test "the generated transcripts reach the behaviour they claim to test" {
+    let plan: Vec<Op> = [
+        Op { kind: 0, a: 0, b: 1, at: 0 }, Op { kind: 4, a: 0, b: 0, at: 1 }, Op { kind: 6, a: 0, b: 1, at: 2 },
+        Op { kind: 4, a: 0, b: 1, at: 3 }, Op { kind: 3, a: 1, b: 1, at: 4 }, Op { kind: 5, a: 1, b: 1, at: 5 },
+        Op { kind: 3, a: 1, b: 1, at: 6 }, Op { kind: 5, a: 1, b: 1, at: 7 }, Op { kind: 5, a: 1, b: 1, at: 8 },
+        Op { kind: 2, a: 0, b: 1, at: 9 }, Op { kind: 1, a: 0, b: 1, at: 10 }, Op { kind: 8, a: 0, b: 1, at: 11 },
+    ]
+    let r = report_of(.Claude, claude_lines(plan, "zqx"))
+    let t = r.tally
+    assert t.claims == 1 && t.answered == 1 && t.pushbacks == 1 && t.chases == 0
+    assert t.edits == 2 && t.reverts == 1 && t.files == 1
+    assert t.fails == 3 && t.spirals == 1 && t.retries == 1
+    assert t.dead_ends == 1 && t.threads == 1 && r.coverage.bad_lines == 1
+    assert t.calls == 5 && t.frontier_calls == 5
+}
+
+// ---- Conservation ----
+
+fn conserved(t: hbiy.Tally) -> bool {
+    t.pushbacks + t.chases <= t.answered && t.answered <= t.claims && t.claims <= t.closings
+        && t.answered <= t.human_prompts && t.dead_ends <= t.threads && t.fails <= t.outcomes
+        && t.spirals * hbiy.SPIRAL <= t.fails && t.longest_spiral <= t.fails && t.retries <= t.acts
+        && t.hot_files <= t.files && t.files <= t.edits && t.reverts <= t.edits
+        && t.squeaks <= t.whales && t.whales <= t.calls && t.spiral_calls <= t.calls
+        && t.cold_switch + t.cold_idle <= t.cold_calls && t.cold_calls <= t.calls
+        && t.frontier_errands <= t.frontier_calls && t.frontier_calls + t.cheap_calls <= t.calls
+        && t.cold_tokens <= t.usage.context() && t.squeak_tokens <= t.usage.context()
+}
+
+fn draw_report(mut t: std.Tape) -> hbiy.Report {
+    let plan = ops(mut t)
+    if t.bool() { report_of(.Claude, claude_lines(plan, "zqx")) } else { report_of(.Codex, codex_lines(plan, "zqx")) }
+}
+
+test "every part stays within its whole, and merging keeps it that way" {
+    verify.property(seed: 11, trials: 400) { mut t =>
+        let a = draw_report(mut t).tally
+        let b = draw_report(mut t).tally
+        conserved(a) && conserved(b) && conserved(a.merge(b))
+    }
+}
+
+test "merge is a commutative monoid, so scheduling can't change a score" {
+    verify.property(seed: 12, trials: 300) { mut t =>
+        let a = draw_report(mut t).tally
+        let b = draw_report(mut t).tally
+        let c = draw_report(mut t).tally
+        a.merge(b) == b.merge(a) && a.merge(b).merge(c) == a.merge(b.merge(c)) && a.merge(hbiy.Tally {}) == a
+    }
+}
+
+test "the crowd doesn't depend on the order agents arrive in" {
+    verify.property(seed: 13, trials: 300) { mut t =>
+        let beats: Vec<hbiy.Beat> = []
+        let touches: Vec<hbiy.Touch> = []
+        for _ in 0..t.uint_span(1, 30) {
+            beats.push(hbiy.Beat { slot: t.pick(6), tokens: t.pick(100), agent: t.pick(5) })
+            touches.push(hbiy.Touch { file: t.pick(3), hour: t.pick(3), agent: t.pick(4) })
+        }
+        let back_beats = beats.clone()
+        let back_touches = touches.clone()
+        back_beats.reverse()
+        back_touches.reverse()
+        let a = hbiy.crowd_of(mut beats, mut touches)
+        let b = hbiy.crowd_of(mut back_beats, mut back_touches)
+        a == b && a.peak_agents <= 5 && a.collisions <= a.shared_files
+    }
+}
+
+// ---- The victory state machine, walked exhaustively ----
+
+const DEPTH: u64 = 8
+
+@derive(Copy, Eq, Hash, Show)
+struct Walk { now: hbiy.Verdicts, last: hbiy.Verdicts, turn: hbiy.Turn, depth: u64 }
+
+struct Victory { double_count: bool }
+
+impl verify.Model<Walk, hbiy.Turn> for Victory {
+    fn init(m: Victory, mut out: Vec<Walk>) {
+        out.push(Walk { now: hbiy.Verdicts {}, last: hbiy.Verdicts {}, turn: .Work, depth: 0 })
+    }
+
+    fn actions(m: Victory, s: Walk, mut out: Vec<hbiy.Turn>) {
+        out.push(.Ask(.MovesOn))
+        out.push(.Ask(.Chase))
+        out.push(.Ask(.Pushback))
+        out.push(.Machine)
+        out.push(.Claim)
+        out.push(.Rest)
+        out.push(.Work)
+        out.push(.Stop)
+    }
+
+    fn step(m: Victory, s: Walk, a: hbiy.Turn) -> Option<Walk> {
+        if s.depth == DEPTH { return .None }
+        let next = hbiy.advance(s.now, a)
+        if m.double_count && a is .Machine && s.now.phase is .Claimed { next.answered += 1 }
+        .Some(Walk { now: next, last: s.now, turn: a, depth: s.depth + 1 })
+    }
+
+    fn check(m: Victory, s: Walk, mut broken: Vec<verify.FailureId>) {
+        let a = s.last
+        let b = s.now
+        let person = s.turn is .Ask(_)
+        let sound = b.answered <= b.claims && b.pushbacks + b.chases <= b.answered
+        let forward = b.claims >= a.claims && b.answered >= a.answered
+        let only_people_answer = person || (b.answered == a.answered && b.pushbacks == a.pushbacks && b.chases == a.chases)
+        let once = !(person && !(a.phase is .Claimed)) || b.answered == a.answered
+        if !(sound && forward && only_people_answer && once) {
+            broken.push(verify.FailureId.invariant("victory", .Custom("miscounted")))
+        }
+    }
+}
+
+test "proved for every sequence of 8 turns: only a person answers a claim, and only once" {
+    let sp = verify.spec<Victory, Walk, hbiy.Turn>(Victory { double_count: false })
+    let _ = sp.explore(.{})
+}
+
+test "the proof catches a machine prompt counted as an answer" {
+    let sp = verify.spec<Victory, Walk, hbiy.Turn>(Victory { double_count: true })
+    sp.try_explore(.{}).verdict.assert_violated()
+}
+
+// ---- Classifier and formatting ----
+
+test "phrases match whole words, both languages and curly apostrophes" {
+    assert hbiy.claims_done("**Done.** All tests pass.") && hbiy.claims_done("Fatto, tutto in produzione")
+    assert !hbiy.claims_done("The abandoned branch is undone") && !hbiy.claims_done("Not merged yet. Two are fixed.")
+    assert hbiy.reply_of("it doesn’t work on my phone") is .Pushback && hbiy.reply_of("non funziona") is .Pushback
+    assert hbiy.reply_of("what's left?") is .Chase && hbiy.reply_of("nice, now add dark mode") is .MovesOn
+    assert hbiy.is_envelope("  <task-notification>x") && !hbiy.is_envelope("delegate this")
+}
+
+test "timestamps" {
+    assert hbiy.epoch_seconds("1970-01-01T00:00:00.000Z") == 0
+    assert hbiy.epoch_seconds("2026-12-25T14:23:05.123Z") == 1_798_208_585
+    assert hbiy.epoch_seconds("2024-02-29T23:59:59Z") == 1_709_251_199
+    assert hbiy.epoch_seconds("yesterday") == 0
+}
+
+test "arbitrary bytes never trap a decoder" {
+    verify.property(seed: 21, trials: 400) { mut t =>
+        let source: hbiy.Source = if t.bool() { .Claude } else { .Codex }
+        let plan = ops(mut t)
+        let base = if source is .Claude { claude_lines(plan, "zq") } else { codex_lines(plan, "zq") }
+        let bytes = std.bytes.of_str(base)
+        for _ in 0..t.uint_span(1, 12) {
+            let at = t.pick(bytes.len())
+            bytes[at] = t.pick(256).to_u8()
+        }
+        let d = hbiy.Decoder.new(source, [])
+        let s = hbiy.Session.new(0)
+        let events: Vec<hbiy.Event> = []
+        let from: u64 = 0
+        while from < bytes.len() {
+            let nl = std.bytes.find_byte(bytes, from, bytes.len(), '\n')
+            let _ = try d.line(bytes.view_of()[from..nl], mut events)
+            from = nl + 1
+        }
+        d.finish(mut events)
+        for e in events { s.step(e) }
+        s.finish()
+        conserved(s.tally)
+    }
+}
+
+test "every card stays inside its frame and every character has a glyph" {
+    verify.property(seed: 31, trials: 60) { mut t =>
+        let r = draw_report(mut t)
+        r.tally.answered = t.pick(2_000)
+        r.tally.chases = t.pick(r.tally.answered + 1)
+        r.tally.outcomes = t.pick(5_000_000)
+        r.tally.fails = t.pick(r.tally.outcomes + 1)
+        r.tally.calls = 100 + t.pick(5_000_000)
+        r.tally.squeaks = t.pick(r.tally.calls)
+        r.tally.frontier_calls = 100 + t.pick(5_000_000)
+        r.tally.frontier_errands = t.pick(r.tally.frontier_calls)
+        r.crowd.peak_agents = t.pick(100_000)
+        let ok = true
+        for q in hbiy.card(r) { ok = ok && q.x + q.w <= hbiy.CARD_W && q.y + q.h <= hbiy.CARD_H }
+        let v = hbiy.judge(r)
+        let text = "${hbiy.archetype(v)}${hbiy.tagline(v)}"
+        for a in hbiy.AXES { text.push("${a.label()}${a.fact(r)}") }
+        for c in std.bytes.of_str(text) { ok = ok && hbiy.has_glyph(c) }
+        ok
+    }
+}

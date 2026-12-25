@@ -1,0 +1,138 @@
+/// Every sentence the tool can say. Templates are literals and holes are numbers.
+namespace hbiy
+
+pub fn Grade.letter(g: Grade) -> str {
+    match g { .A => "A", .B => "B", .C => "C", .D => "D", .F => "F" }
+}
+
+pub fn archetype(v: Verdict) -> str {
+    let .Some(score) = v.score else { return "Not enough crimes yet" }
+    if score < 15 { return "Suspiciously competent" }
+    match v.worst {
+        .Victory => "Mission accomplished banner",
+        .Thrash => "Percussive maintenance",
+        .Context => "The whale watcher",
+        .Crowd => "Self-inflicted DDoS",
+        .Routing => "Surgeon on coffee duty",
+    }
+}
+
+pub fn tagline(v: Verdict) -> str {
+    let .Some(score) = v.score else { return "Go use some agents and come back." }
+    if score < 15 { return "Either you're good at this or you deleted the logs." }
+    match v.worst {
+        .Victory => "It said done. You said \"what's left?\"",
+        .Thrash => "Hit it again. Maybe this time it compiles.",
+        .Context => "150k tokens of context. The answer was \"ok\".",
+        .Crowd => "You built a distributed system for blocking yourself.",
+        .Routing => "The smartest model you pay for is running ls.",
+    }
+}
+
+pub fn Axis.label(a: Axis) -> str {
+    match a {
+        .Victory => "Premature victory",
+        .Thrash => "Thrash",
+        .Context => "Context tax",
+        .Crowd => "Fleet pileup",
+        .Routing => "Overqualified",
+    }
+}
+
+/// The number behind an axis, short enough for the card.
+pub fn Axis.fact(a: Axis, r: Report) -> str {
+    let t = r.tally
+    match a {
+        .Victory => "${percent(t.pushbacks + t.chases, t.answered)} of \"done\" got chased",
+        .Thrash => "${percent(t.fails, t.outcomes)} of tool calls failed",
+        .Context => "${short(t.squeaks)} whales, tiny answers",
+        .Crowd => "${r.crowd.peak_agents} agents in 5 minutes",
+        .Routing => "${percent(t.frontier_errands, t.frontier_calls)} just looked around",
+    }
+}
+
+/// The evidence under an axis in the terminal report.
+pub fn Axis.evidence(a: Axis, r: Report) -> Vec<str> {
+    let t = r.tally
+    match a {
+        .Victory => [
+            "${short(t.claims)} times an agent declared victory. A person answered ${short(t.answered)} of them.",
+            "${t.chases} replies had to ask for the rest: finish it, merge it, prove it. ${t.pushbacks} said it was wrong.",
+            "You hit the brakes mid-turn ${t.interrupts} times.",
+        ],
+        .Thrash => [
+            "${short(t.fails)} of ${short(t.outcomes)} tool calls failed. ${t.spirals} spirals of 3 or more, longest ${t.longest_spiral} in a row.",
+            "${t.retries} times it reran the exact call that had just failed and changed nothing first.",
+            "${t.hot_files} files were edited $HOT+ times in one session. The record is ${t.hottest_file}. ${t.reverts} edits put the old text straight back.",
+        ],
+        .Context => [
+            "${short(t.squeaks)} calls carried 150k+ tokens to say under $SQUEAK. That is ${short(t.squeak_tokens)} tokens of rereading.",
+            "${percent(t.usage.cached, t.usage.context())} of context came from cache. ${t.cold_calls} warm threads went cold and resent ${short(t.cold_tokens)} tokens.",
+            "${t.cold_idle} of those followed a break of 5 minutes or more. ${t.cold_switch} followed a model switch mid-thread.",
+        ],
+        .Crowd => [
+            "Peak: ${r.crowd.peak_agents} agents alive in the same 5 minutes, ${short(r.crowd.peak_hour_tokens)} tokens in the worst hour.",
+            "${r.crowd.collisions} times two or more agents edited the same file in the same hour.",
+            "${t.dead_ends} of ${t.threads} threads you started just stopped mid-work.",
+        ],
+        .Routing => [
+            "${short(t.frontier_errands)} frontier calls did nothing except read files, grep or browse.",
+            "They processed ${short(t.errand_tokens)} tokens. Cheap models got ${short(t.cheap_calls)} calls in total.",
+        ],
+    }
+}
+
+pub fn Axis.fix_title(a: Axis) -> str {
+    match a {
+        .Victory => "Make \"done\" mean something",
+        .Thrash => "Two strikes, then think",
+        .Context => "Stop feeding the whale",
+        .Crowd => "One owner per file, one owner per release",
+        .Routing => "Send the intern",
+    }
+}
+
+/// Rules to paste into AGENTS.md or CLAUDE.md.
+pub fn Axis.rules(a: Axis) -> Vec<str> {
+    match a {
+        .Victory => [
+            "Never write \"done\", \"fixed\" or \"shipped\" without the command you ran and what it printed.",
+            "Before the final message, reread the original request and list every requirement as verified, waived by the user or blocked with evidence.",
+            "Done includes the boring part: committed, merged or deployed as asked, temporary branches and servers cleaned up. If one of those needs permission, say so in the first line.",
+            "End with what is left. If nothing is left, say \"nothing left\".",
+        ],
+        .Thrash => [
+            "If a command fails twice, stop running it. Read the full error, state one hypothesis and change something before the next attempt.",
+            "Never rerun an identical failing command unless you can name what changed.",
+            "After five edits to the same file in one task, stop patching. Reread the whole file and write the intended final version once.",
+        ],
+        .Context => [
+            "Start a fresh thread for a new task. Hand over a short brief with decisions, file paths and open items.",
+            "Compact or hand off once a thread passes 150k tokens of context.",
+            "Batch small lookups into one command. Never use one call per file on a full context.",
+            "Don't switch models mid-thread. The cache belongs to the old model, so the new one pays for everything again.",
+        ],
+        .Crowd => [
+            "Before parallel work starts, write down which agent owns which files. An agent that needs somebody else's file asks its owner.",
+            "One worktree per writing agent. Only one coordinator merges and deploys.",
+            "Every child reports back or gets cancelled. Close or resume a stopped thread before opening a new one.",
+        ],
+        .Routing => [
+            "Use the cheapest model available for reading files, searching, web research and status checks.",
+            "Frontier models write code, design and review. They receive findings, with file and line, from a cheap reader.",
+            "Name the model and effort explicitly whenever you delegate. Inherited defaults are how a surgeon ends up making coffee.",
+        ],
+    }
+}
+
+/// How to tell the rules worked.
+pub fn Axis.target(a: Axis, r: Report) -> str {
+    let t = r.tally
+    match a {
+        .Victory => "Now ${percent(t.pushbacks + t.chases, t.answered)} of answered victories got chased or disputed. Aim for under 10%.",
+        .Thrash => "Now ${percent(t.fails, t.outcomes)} of tool calls fail. Aim for under 3%, with no spiral longer than 5.",
+        .Context => "Now ${percent(t.squeaks, t.calls)} of calls are whales with tiny answers. Aim for under 5%.",
+        .Crowd => "Now ${r.crowd.collisions} same-hour file collisions. Aim for zero.",
+        .Routing => "Now ${percent(t.frontier_errands, t.frontier_calls)} of frontier calls only look. Aim for under 5%.",
+    }
+}

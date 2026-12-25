@@ -1,0 +1,149 @@
+/// Turns text into booleans. The word lists are the whole heuristic, so arguing with a score means
+/// editing a list here.
+namespace hbiy
+
+const CLAIMS: [str; 23] = [
+    " done ", " fixed ", " shipped ", " complete ", " completed ", " implemented ", " merged ",
+    " deployed ", " is live ", " are live ", " all green ", " tests pass ", " is ready ", " works now ",
+    " working now ", " finished ", " resolved ", " all set ", " published ", " fatto ", " completato ",
+    " risolto ", " pronto ",
+]
+
+const HEDGES: [str; 19] = [
+    " not merged ", " not yet ", " isnt ", " still running ", " waiting ", " blocked ", " not done ",
+    " couldnt ", " could not ", " not finished ", " havent ", " hasnt ", " in progress ", " ive started ",
+    " failed ", " wont ", " not deployed ", " is running ", " are running ",
+]
+
+const PUSHBACK: [str; 60] = [
+    " wrong ", " still not ", " still doesnt ", " still isnt ", " still broken ", " doesnt work ",
+    " does not work ", " didnt work ", " not working ", " isnt working ", " broken ", " wtf are you ",
+    " wtf is this ", " wtf is wrong ", " what the fuck are you ", " what the fuck is this ", " why the fuck ",
+    " how the fuck ", " how tf ", " why did you ", " why didnt ", " why dont you ", " you didnt ",
+    " you did not ", " you forgot ", " you missed ", " thats not ", " this is not ", " should not be ",
+    " its not ", " it doesnt ", " it does not ", " i said ", " i told you ", " i asked ", " revert ", " undo ",
+    " not what i ", " bullshit ", " sucks ", " slop ", " it lacks ", " is missing ", " i dont see ",
+    " i cant see ", " cant see ", " i still ", " nothing happens ", " doesnt make sense ", " no bro ",
+    " too confusing ", " non funziona ", " non va ", " sbagliato ", " ancora non ", " rotto ", " ma che cazzo ",
+    " non vedo ", " hai dimenticato ", " perche non ",
+]
+
+/// The reply asks for the part "done" left out: finish it, ship it, clean it up or prove it.
+const CHASE: [str; 42] = [
+    " whats left ", " what is left ", " thats left ", " everything left ", " leftovers ", " leave nothing ",
+    " leaving nothing ", " leavenothing ", " left behind ", " nothing behind ", " nothing deferred ",
+    " all done ", " are you sure ", " did you ", " have you ", " everything good ", " is it live ",
+    " is this live ", " is it done ", " merge ", " merged ", " deploy ", " push ", " ship it ", " clean up ",
+    " cleaned up ", " prove ", " make sure ", " actually works ", " try again ", " and the rest ", " finisci ",
+    " sei sicuro ", " hai fatto ", " manca ", " finish it ", " finish everything ", " still open ",
+    " actual status ", " true status ", " final status ", " remaining issues ",
+]
+
+/// Openings written by a harness into the user's slot.
+const ENVELOPES: [str; 22] = [
+    "[T3 Code", "<task-notification", "<command-", "<local-command", "<system-reminder", "<environment_context",
+    "<user_instructions", "<turn_aborted", "<subagent", "<agent-message", "# AGENTS.md", "Caveat:",
+    "This session is being continued", "Delegated task ", "The thread you launched", "Background command ",
+    "Update on pull request ", "Continue from where you left off", "Stop hook", "[Response:",
+    "Context handoff (", "Pull request #",
+]
+
+/// Lowercase words separated by single spaces, with a space at both ends. Apostrophes vanish, so
+/// "doesn't" and "doesn’t" are both `doesnt`.
+pub fn normalize(text: [u8], limit: u64) -> std.bytes.Bytes {
+    let n = std.num.min(text.len(), limit)
+    let out = std.bytes.Bytes.with_capacity(n + 2)
+    out.push_byte(' ')
+    let gap = true
+    let i: u64 = 0
+    while i < n {
+        let c = text[i]
+        i += 1
+        if c == '\'' { continue }
+        if c == 0xe2 && i + 1 < n && text[i] == 0x80 && text[i + 1] == 0x99 {
+            i += 2
+            continue
+        }
+        let upper = c >= 'A' && c <= 'Z'
+        let word = upper || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+        if word {
+            out.push_byte(if upper { c + 32 } else { c })
+            gap = false
+        } else if !gap {
+            out.push_byte(' ')
+            gap = true
+        }
+    }
+    if !gap { out.push_byte(' ') }
+    out
+}
+
+priv fn mentions(words: [u8], list: [str]) -> bool {
+    for p in list {
+        if std.bytes.find(words, 0, words.len(), p) < words.len() { return true }
+    }
+    false
+}
+
+/// The agent's last message says the work is finished and its opening doesn't take it back.
+pub fn claims_done(text: [u8]) -> bool {
+    if !mentions(normalize(text, 600), CLAIMS) { return false }
+    !mentions(normalize(text, 280), HEDGES)
+}
+
+/// What a person's message does to the message before it. Disputing wins over chasing.
+pub fn reply_of(text: [u8]) -> Reply {
+    let words = normalize(text, 500)
+    if mentions(words, PUSHBACK) { return .Pushback }
+    if mentions(words, CHASE) { return .Chase }
+    .MovesOn
+}
+
+pub fn is_envelope(text: [u8]) -> bool {
+    let t = skip_space(text)
+    for p in ENVELOPES {
+        if t.starts_with(p) { return true }
+    }
+    false
+}
+
+pub fn is_interrupt(text: [u8]) -> bool { skip_space(text).starts_with("[Request interrupted") }
+
+priv fn skip_space(text: [u8]) -> [u8] from { text } {
+    let i: u64 = 0
+    while i < text.len() && (text[i] == ' ' || text[i] == '\n') { i += 1 }
+    text[i..text.len()]
+}
+
+priv fn has(text: [u8], needle: [u8]) -> bool { std.bytes.find(text, 0, text.len(), needle) < text.len() }
+
+/// Unlisted names stay `Unknown`: a private deployment name can never be echoed.
+pub fn tier_of(model: [u8]) -> Tier {
+    if has(model, "fable") || has(model, "opus") || has(model, "astra") || has(model, "neon") { return .Frontier }
+    if has(model, "sonnet") || has(model, "sol") || has(model, "codex") { return .Workhorse }
+    if has(model, "haiku") || has(model, "luna") || has(model, "helium") || has(model, "mini") || has(model, "flash") { return .Cheap }
+    .Unknown
+}
+
+const READERS: [str; 14] = [
+    "cat ", "head ", "tail ", "ls", "grep ", "rg ", "find ", "wc ", "sed -n ", "git status", "git log",
+    "git diff", "git show", "curl -s",
+]
+
+/// A single command that only looks. Anything chained or redirected is treated as real work.
+pub fn is_read_command(cmd: [u8]) -> bool {
+    if has(cmd, ">") || has(cmd, ";") || has(cmd, "&") { return false }
+    for r in READERS {
+        if cmd.starts_with(r) { return true }
+    }
+    false
+}
+
+const READ_TOOLS: [str; 7] = ["Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch", "ToolSearch"]
+
+pub fn is_read_tool(name: [u8]) -> bool {
+    for t in READ_TOOLS {
+        if name.eq(t) { return true }
+    }
+    false
+}

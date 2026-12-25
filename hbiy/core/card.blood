@@ -1,0 +1,120 @@
+/// The shareable card as a list of rectangles, with an SVG backend. The PNG backend fills the same list.
+namespace hbiy
+
+@derive(Copy, Eq, Show)
+pub enum Ink { Night, Bone, Ash, Rust, Blood }
+
+pub const INKS: [Ink; 5] = [Ink.Night, Ink.Bone, Ink.Ash, Ink.Rust, Ink.Blood]
+
+/// 0xRRGGBB
+pub fn Ink.rgb(i: Ink) -> u32 {
+    match i {
+        .Night => 0x0c0a0a,
+        .Bone => 0xf4ecdf,
+        .Ash => 0x9b8f86,
+        .Rust => 0x3a1715,
+        .Blood => 0xff2b2b,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x: u64, pub y: u64, pub w: u64, pub h: u64, pub ink: Ink }
+
+pub const CARD_W: u64 = 1_200
+pub const CARD_H: u64 = 675
+const MARGIN: u64 = 56
+
+/// Width in pixels of `text` at `scale`; the trailing gap doesn't count.
+pub fn text_width(text: str, scale: u64) -> u64 { if text.is_empty() { 0 } else { (text.len() * 6 - 1) * scale } }
+
+/// The largest scale up to `want` that keeps `text` inside `room`.
+priv fn fit(text: str, want: u64, room: u64) -> u64 {
+    let s = want
+    while s > 1 && text_width(text, s) > room { s -= 1 }
+    s
+}
+
+priv fn write(mut out: Vec<Rect>, x: u64, y: u64, scale: u64, ink: Ink, text: str) {
+    let b: [u8] = text
+    for i in 0..b.len() {
+        for row in 0..7 {
+            let bits = glyph_row(b[i], row).to_u64()
+            let col: u64 = 0
+            while col < 5 {
+                let run: u64 = 0
+                while col + run < 5 && (bits >> (4 - col - run)) % 2 == 1 { run += 1 }
+                if run > 0 { out.push(Rect { x: x + (i * 6 + col) * scale, y: y + row * scale, w: run * scale, h: scale, ink }) }
+                col += run + 1
+            }
+        }
+    }
+}
+
+priv fn write_right(mut out: Vec<Rect>, right: u64, y: u64, scale: u64, ink: Ink, text: str) {
+    write(mut out, right - std.num.min(right, text_width(text, scale)), y, scale, ink, text)
+}
+
+pub fn card(r: Report) -> Vec<Rect> {
+    let v = judge(r)
+    let c = r.coverage
+    let out: Vec<Rect> = [Rect { x: 0, y: 0, w: CARD_W, h: CARD_H, ink: .Night }]
+    out.push(Rect { x: 0, y: 0, w: CARD_W, h: 12, ink: .Blood })
+    let right = CARD_W - MARGIN
+    write(mut out, MARGIN, 44, 4, .Bone, "HOW BAD IS YOURS?")
+    write_right(mut out, right, 48, 3, .Ash, "${gigabytes(c.bytes)} of logs in ${seconds(c.elapsed_ms)}")
+
+    let score = if v.score is .Some(s) { "$s" } else { "?" }
+    write(mut out, MARGIN, 112, 22, .Blood, score)
+    let after = MARGIN + text_width(score, 22) + 40
+    let room = right - after
+    if v.grade() is .Some(g) { write(mut out, after, 112, 4, .Ash, "OUT OF 100. GRADE ${g.letter()}.") }
+    let name = archetype(v)
+    write(mut out, after, 166, fit(name, 7, room), .Bone, name)
+    let line = tagline(v)
+    write(mut out, after, 238, fit(line, 3, room), .Ash, line)
+
+    for i in 0..5 {
+        let a = AXES[i]
+        let y = 318 + i * 52
+        write(mut out, MARGIN, y, 3, .Bone, a.label())
+        let pain = v.pain(a) ?? 0
+        out.push(Rect { x: 392, y: y - 3, w: 192, h: 27, ink: .Rust })
+        if pain > 0 { out.push(Rect { x: 392, y: y - 3, w: pain * 192 / 100, h: 27, ink: .Blood }) }
+        let fact = if v.pain(a) is .Some(_) { a.fact(r) } else { "not enough data" }
+        write(mut out, 612, y, fit(fact, 3, right - 612), .Ash, fact)
+    }
+
+    out.push(Rect { x: MARGIN, y: 586, w: right - MARGIN, h: 2, ink: .Rust })
+    let t = r.tally
+    write(mut out, MARGIN, 610, 3, .Bone, "${short(t.sessions)} agents. ${short(t.usage.context() + t.usage.output)} tokens.")
+    write_right(mut out, right, 613, 2, .Ash, "github.com/sim0wastaken/full-send")
+    out
+}
+
+priv fn hex6(v: u32) -> str {
+    let d: [u8; 16] = b"0123456789abcdef"
+    let b = std.bytes.Bytes.with_capacity(6)
+    for i in 0..6 { b.push_byte(d[((v >> (20 - i.to_u32() * 4)) % 16).to_u64()]) }
+    b.to_str() ?? ""
+}
+
+/// One path per colour. The text is repeated in `<desc>` for screen readers.
+pub fn svg(r: Report) -> str {
+    let v = judge(r)
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $CARD_W $CARD_H\" width=\"$CARD_W\" height=\"$CARD_H\" role=\"img\" shape-rendering=\"crispEdges\">\n"
+    out.push("<title>How bad is yours?</title>\n<desc>${escape(archetype(v))}. ${escape(tagline(v))}")
+    for a in AXES { out.push(" ${a.label()}: ${escape(a.fact(r))}.") }
+    out.push("</desc>\n")
+    let rects = card(r)
+    for ink in INKS {
+        out.push("<path fill=\"#${hex6(ink.rgb())}\" d=\"")
+        for q in rects {
+            if q.ink == ink { out.push("M${q.x} ${q.y}h${q.w}v${q.h}h-${q.w}z") }
+        }
+        out.push("\"/>\n")
+    }
+    out.push("</svg>\n")
+    out
+}
+
+priv fn escape(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }

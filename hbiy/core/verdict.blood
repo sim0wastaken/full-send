@@ -1,0 +1,84 @@
+/// Numbers to judgement. The thresholds are opinions, kept in one screen so they're easy to fight.
+namespace hbiy
+
+@derive(Copy, Eq, Show)
+pub enum Axis { Victory, Thrash, Context, Crowd, Routing }
+
+pub const AXES: [Axis; 5] = [Axis.Victory, Axis.Thrash, Axis.Context, Axis.Crowd, Axis.Routing]
+
+@derive(Copy, Eq, Show)
+pub enum Grade { A, B, C, D, F }
+
+/// 0 is healthy, 100 is as bad as the scale goes. `.None` means too little data to say.
+@derive(Copy, Eq, Show)
+pub struct Verdict {
+    pub victory: Option<u64>
+    pub thrash: Option<u64>
+    pub context: Option<u64>
+    pub crowd: Option<u64>
+    pub routing: Option<u64>
+    pub score: Option<u64>
+    pub worst: Axis
+}
+
+/// Maps `value` from `[good, bad]` to `[0, 100]`, clamped.
+pub fn ramp(value: u64, good: u64, bad: u64) -> u64 requires good < bad {
+    if value <= good { return 0 }
+    if value >= bad { return 100 }
+    (value - good) * 100 / (bad - good)
+}
+
+pub fn judge(r: Report) -> Verdict {
+    let t = r.tally
+    let v = Verdict {
+        victory: if t.answered < 10 { .None } else { .Some(ramp(permille(t.pushbacks + t.chases, t.answered), 50, 500)) },
+        thrash: if t.outcomes < 100 { .None } else {
+            .Some((2 * ramp(permille(t.fails, t.outcomes), 10, 120)
+                + ramp(permille(t.hot_files, t.files), 5, 100)
+                + ramp(permille(t.spirals, t.sessions), 5, 150)) / 4)
+        },
+        context: if t.calls < 100 { .None } else {
+            .Some((ramp(permille(t.usage.fresh + t.usage.written, t.usage.context()), 20, 300)
+                + 2 * ramp(permille(t.squeaks, t.calls), 20, 250)) / 3)
+        },
+        crowd: if t.calls < 100 { .None } else {
+            .Some((ramp(r.crowd.peak_agents, 4, 40)
+                + ramp(permille(r.crowd.collisions, r.crowd.shared_files), 5, 100)
+                + ramp(permille(t.dead_ends, t.threads), 20, 300)) / 3)
+        },
+        routing: if t.frontier_calls < 100 { .None } else { .Some(ramp(permille(t.frontier_errands, t.frontier_calls), 30, 300)) },
+        score: .None,
+        worst: .Victory,
+    }
+    let sum: u64 = 0
+    let known: u64 = 0
+    let top: u64 = 0
+    for a in AXES {
+        if v.pain(a) is .Some(p) {
+            sum += p
+            if known == 0 || p > top {
+                top = p
+                v.worst = a
+            }
+            known += 1
+        }
+    }
+    // Half the average, half the worst habit: one terrible axis can't hide behind four good ones.
+    if known > 0 { v.score = .Some((sum / known + top) / 2) }
+    v
+}
+
+pub fn Verdict.pain(v: Verdict, a: Axis) -> Option<u64> {
+    match a {
+        .Victory => v.victory,
+        .Thrash => v.thrash,
+        .Context => v.context,
+        .Crowd => v.crowd,
+        .Routing => v.routing,
+    }
+}
+
+pub fn Verdict.grade(v: Verdict) -> Option<Grade> {
+    let .Some(s) = v.score else { return .None }
+    .Some(if s < 15 { .A } else if s < 30 { .B } else if s < 45 { .C } else if s < 60 { .D } else { .F })
+}

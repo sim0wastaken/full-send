@@ -1,0 +1,69 @@
+/// The privacy boundary. Decoders turn log lines into `Event`; nothing downstream sees the line.
+/// Every type here derives `Copy`, which the compiler refuses for anything owning text or a buffer,
+/// so a prompt, path or secret has no representation past this file.
+namespace hbiy
+
+@derive(Copy, Eq, Show)
+pub enum Tier { Frontier, Workhorse, Cheap, Unknown }
+
+@derive(Copy, Eq, Show)
+pub enum Voice { Human, Machine }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Reply { MovesOn, Chase, Pushback }
+
+@derive(Copy, Eq, Show)
+pub struct Usage {
+    pub fresh: u64 = 0
+    pub written: u64 = 0
+    pub cached: u64 = 0
+    pub output: u64 = 0
+}
+
+/// Tokens the model had to look at for one call.
+pub fn Usage.context(u: Usage) -> u64 { u.fresh + u.written + u.cached }
+
+/// `Act.print`, `Edit.*` and `Call.model` are 64-bit fingerprints used for equality inside one run.
+/// `Report` has no field for them.
+@derive(Copy, Eq, Show)
+pub enum Signal {
+    Prompt { voice: Voice, reply: Reply }
+    Closing { claim: bool }
+    Call { tier: Tier, model: u64, usage: Usage, errand: bool }
+    Act { id: u64, print: u64 }
+    Edit { file: u64, forward: u64, inverse: u64 }
+    Outcome { id: u64, ok: bool }
+    Interrupted
+    Compacted
+}
+
+@derive(Copy, Eq, Show)
+pub struct Event { pub at: u64, pub signal: Signal }
+
+/// Unix seconds of `YYYY-MM-DDTHH:MM:SS...`; 0 when the text has another shape.
+pub fn epoch_seconds(b: [u8]) -> u64 {
+    if b.len() < 19 { return 0 }
+    let y = digits(b, 0, 4)
+    let m = digits(b, 5, 7)
+    let d = digits(b, 8, 10)
+    if y < 1970 || m < 1 || m > 12 || d < 1 { return 0 }
+    let shifted = if m <= 2 { y - 1 } else { y }
+    let era = shifted / 400
+    let yoe = shifted % 400
+    let mp = (m + 9) % 12
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days = era * 146_097 + doe
+    if days < 719_468 { return 0 }
+    (days - 719_468) * 86_400 + digits(b, 11, 13) * 3_600 + digits(b, 14, 16) * 60 + digits(b, 17, 19)
+}
+
+priv fn digits(b: [u8], from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    for i in from..to {
+        let c = b[i]
+        if c < '0' || c > '9' { return 0 }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
