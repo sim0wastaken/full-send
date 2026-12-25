@@ -122,5 +122,5 @@ jobs:
         with: { subject-checksums: dist/SHA256SUMS }
       - if: ${{ !steps.published.outputs.yes }}
         run: |
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "How bad is yours? 0.1.0" \
-            --notes "Unpack it and run \`./hbiy\`. Or use [the page](https://sim0wastaken.github.io/full-send/), which needs no download. [What it counts and what it gets wrong](https://github.com/sim0wastaken/full-send/tree/main/hbiy)."
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "How bad is yours? 0.1.0 (written in the Blood programming language)" \
+            --notes "Offline Claude Code and Codex log scanner written in [the Blood programming language](https://blood-lang.org). Unpack it and run \`./hbiy\`. Or use [the page](https://sim0wastaken.github.io/full-send/), which needs no download. [What it counts and what it gets wrong](https://github.com/sim0wastaken/full-send/tree/main/hbiy)."

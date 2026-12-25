@@ -2,7 +2,7 @@
 
 ![Pain 32 out of 100, grade C, Percussive maintenance. A pixel-art yeti chases a skier down a slope above five habit bars. 4,706 agents, 113 at once, 41.3B tokens.](web/card.png)
 
-`hbiy` reads the Claude Code and Codex logs from the folders you pick (or the three default folders in the CLI), scores five bad habits, writes rules for `AGENTS.md` or `CLAUDE.md`, and lets you run it again later to check whether a rule worked.
+`hbiy` is written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026): it reads the Claude Code and Codex logs from the folders you pick (or the three default folders in the CLI), scores five bad habits, writes rules for `AGENTS.md` or `CLAUDE.md`, and lets you run it again later to check whether a rule worked. Blood's compiler refuses to build if log text can be stored in the event or report types, or if a package reaches the network or starts a process undeclared.
 
 **[Run it on yours](https://sim0wastaken.github.io/full-send/)** (one self-contained HTML file, about 350 KB; works with Wi-Fi off). Pick `~/.claude/projects`, `~/.codex/sessions`, and (if it exists) `~/.codex/archived_sessions` with the same Codex button; picks add up, and picking a folder again refreshes it. You can also drag folders in, except in Chrome on a saved copy, where the page tells you to use the buttons. One session counts once however you reach it. Those folders are hidden: on a Mac, press `Cmd+Shift+G` in the picker and paste the path. Phones hold no logs, and the page says so.
 
@@ -10,7 +10,7 @@ On my 12.4 GB of logs (8.8 GB on disk, 4,791 files, 172 active days):
 
 - **Speed:** 0.82 s natively (median of 12 runs, 14-core M3 Max, warm cache, about 300 MB peak memory; leaving projects out costs about 0.3 s more), about 3.2 s in Chrome.
 - **Score:** 32/100, grade C, “Percussive maintenance.”
-- **Token ceiling:** up to 10.1B of 41.3B tokens (about a quarter) went to oversized context for tiny answers, top models only looking at files, failure streaks, and cold caches. Some calls were needed, so it is a ceiling, and 97% of context came from cache, so it is not a share of spend.
+- **Token ceiling:** up to 10.1B of 41.3B tokens (about a quarter) went to oversized context for tiny answers, top models only looking at files, failure streaks, and cold caches. Some calls may have been needed, so it is a ceiling, and 97% of context came from cache, so it is not a share of spend.
 - **Receipts:** 13.8k failed tool calls (including one agent sending 511 different requests to the same tool in 26 seconds while every reply told it to retry after 60 seconds), 31.6k calls carrying 150k+ tokens for answers under 200 tokens, 16.3k frontier calls only reading or searching, and 11.4% of answered "done" claims needing a follow-up.
 
 `hbiy` scores five habits (Premature victory, Thrash, Context tax, Fleet pileup, Overqualified), draws a 1200x675 card (the worse your score, the closer the yeti chases the skier), writes rules for `AGENTS.md` or `CLAUDE.md`, and compares equal stretches before and after a rule change (answering better, worse, or too close to call). Fleet size is shown and never scored. Per-model follow-up rates require 20+ answered claims, always show 95% intervals, and say so when the intervals overlap (no ranking).
@@ -67,6 +67,8 @@ node web/build.ts hbiy.wasm site             # needs Node 26 and wasm-ld (BLOOD_
 ```
 
 Checks:
+
+The sabotage script copies the project and breaks it in 20 ways one at a time on every pull request: Blood's compiler stops 4 before a test runs, and tests catch the other 16.
 
 ```sh
 blood check && blood test                    # 58 tests
