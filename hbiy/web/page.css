@@ -74,6 +74,7 @@ footer { color: var(--muted); border-top: 1px solid var(--line); padding-top: 20
 body[data-state="idle"] .yours, body[data-state="reading"] .yours, body:is([data-state="judged"], [data-state="compared"]) .mine { display: none; }
 body:not([data-state="judged"]) .fixes { display: none; }
 body[data-state="reading"] #card { opacity: 0.35; }
+body[data-state="reading"] #verdict { visibility: hidden; }
 
 @media (max-width: 640px) {
   main { padding-top: 32px; gap: 32px; }
