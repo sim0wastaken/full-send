@@ -1,0 +1,28 @@
+name: Blood
+description: Install a pinned Blood toolchain, checked against its published hash
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) name=linux-x86_64 hash=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a ;;
+          Linux-ARM64) name=linux-arm64 hash=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e ;;
+          macOS-ARM64) name=macos-arm64 hash=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 ;;
+          *) echo "no toolchain for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$name.tar.gz"
+        echo "$hash  blood.tar.gz" | shasum -a 256 -c
+        mkdir blood && tar xzf blood.tar.gz -C blood
+        rm blood.tar.gz
+        echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq clang-18 lld-18
+        echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+    - shell: bash
+      working-directory: hbiy
+      run: blood pkg fetch
