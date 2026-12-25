@@ -31,7 +31,8 @@ try {
       tab.on('request', (r: { url(): string }) => /^(blob|data|file):/.test(r.url()) || requests.push(r.url()))
       await tab.goto(pathToFileURL(resolve(page)).href)
       await context.setOffline(true)
-      for (const agent of ['codex', 'claude', 'codex']) await tab.setInputFiles(`#pick-${agent}`, resolve(fleet, agent))
+      // The last two are inside the first two, so they must not count twice.
+      for (const folder of ['codex', 'claude', 'codex/2026', 'claude/-work-shop']) await tab.setInputFiles(`#pick-${folder.split('/')[0]}`, resolve(fleet, folder))
       await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
       const download = tab.waitForEvent('download')
       await tab.click('#save-rules')

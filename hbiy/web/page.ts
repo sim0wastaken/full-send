@@ -4,7 +4,7 @@ const COPY = {
   none: 'No logs found in that folder. Pick a folder containing .jsonl or .jsonl.zst files.',
   reading: (done: string, all: string) => `Reading ${done} of ${all}`,
   read: (seconds: string) => `Read in ${seconds} s, locally in this tab.`,
-  missed: (n: number) => ` ${n} couldn't be read and ${n === 1 ? "isn't" : "aren't"} counted.`,
+  missed: (n: number) => ` ${n} ${n === 1 ? 'log' : 'logs'} couldn't be read and ${n === 1 ? "isn't" : "aren't"} counted.`,
   badSkip: 'Each skip word needs at least one letter or digit.',
   tooSoon: 'Pick a date at least one day ago.',
   copied: 'Copied',
@@ -82,13 +82,16 @@ function page(source: string): void {
     return WebAssembly.compile(await new Response(wasm).arrayBuffer())
   })()
 
-  /** A second look at the same folder replaces the first. A drop has no source, so file names decide. */
+  /**
+   * A session seen again replaces the first look at it, however it was picked: a Codex log's name is its
+   * own, a Claude one needs its folder. A drop has no source, so names decide.
+   */
   function add(files: Found[], source?: Source): void {
     for (const { file, path } of files) {
       const packed = file.name.endsWith('.jsonl.zst')
       const codex = source === 'codex' || file.name.startsWith('rollout-')
-      const key = `${codex ? 'codex' : 'claude'} ${path}`
-      if (!packed && !file.name.endsWith('.jsonl')) others.add(key)
+      const key = codex ? file.name : path.split('/').slice(-2).join('/')
+      if (!packed && !file.name.endsWith('.jsonl')) others.add(path.replace(/^\//, ''))
       else jobs.set(key, { file, path, packed, codex, modified: Math.floor(file.lastModified / 1000) })
     }
     if (jobs.size === 0) status.textContent = COPY.none

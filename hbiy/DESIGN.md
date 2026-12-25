@@ -5,20 +5,20 @@
 ## Architecture
 
 ```text
-  ~/.claude/projects   ~/.codex/sessions (.jsonl, .jsonl.zst)     repo (AGENTS.md)
-           └──────┬───────────┘                                          │
-    cli/scan      │  1 MB chunks, one buffer per worker                  │ cli/rules (pkg/git)
-                  ▼                                                      ▼
-    core/decode   bytes ──► Event   ◄── Copy: compiler rejects text      split timestamp
-                  ▼                                                      │
-    core/session  Event ──► Part before, Part after  ◄───────────────────┘
-                  ▼
-    core/probe    one Slice per file ──► gather ──► Report before, Report after
-                  ▼                                 (Copy again, no fingerprints)
+  ~/.claude/projects   ~/.codex/{sessions,archived_sessions} (.jsonl, .jsonl.zst)   repo (AGENTS.md)
+           └───────────────────┬─────────────────────────────┘                           │
+    cli/scan                   │  1 MB chunks, one buffer per worker                     │ cli/rules (pkg/git)
+                               ▼                                                         ▼
+    core/decode                bytes ──► Event   ◄── Copy: compiler rejects text         split timestamp
+                               ▼                                                         │
+    core/session               Event ──► Part before, Part after  ◄──────────────────────┘
+                               ▼
+    core/probe                 one Slice per file ──► gather ──► Report before, Report after
+                               ▼                                 (Copy again, no fingerprints)
     core/verdict, rate, models ► core/copy ► core/render (terminal, diff, fixes)
                                            └ core/card ► SVG, cli/png ► PNG
 
-    wasm/         same probe and gather behind zero-import exports ──► web/ (one HTML file)
+    wasm/                      same probe and gather behind zero-import exports ──► web/ (one HTML file)
 ```
 
 | Blood primitive | Role in `hbiy` |
@@ -41,18 +41,18 @@
 
 ## Measurements
 
-M3 Max, 14 cores, warm file cache, machine busy with other agents. Fleet: 11.3 GB of logs (8.0 GB on disk; most Codex logs are `.jsonl.zst`), 4,461 files, 155 active days.
+M3 Max, 14 cores, warm file cache, machine busy with other agents. Fleet: 12.4 GB of logs (8.8 GB on disk; most Codex logs are `.jsonl.zst`), 4,791 files, 172 active days.
 
 | Target | Wall time | Peak memory |
 |:--|--:|--:|
-| Native `hbiy`, 14 threads | **0.66 s** (median of 9, range 0.65 to 1.19 s) | 259 MB |
-| Web page in Chrome (same logs, identical output) | **2.9 s** | browser-managed |
-| Parallel Python recount (structural metrics only) | **5.1 s** | not measured |
+| Native `hbiy`, 14 threads | **0.77 s** (median of 9, range 0.75 to 0.98 s; `--skip` adds ~0.3 s) | 299 MB |
+| Web page in Chrome (same logs, identical output) | **~3.2 s** (2.9 to 3.5 s over 4 runs; 4 to 7 s from disk) | browser-managed |
+| Parallel Python recount (structural metrics only) | **~7 s** | not measured |
 
 ## How correctness is checked
 
-- **56 Blood tests (`blood check && blood test`):** includes `pkg/verify` conformance across both decoders, secret-swapping privacy invariance, monoid merge laws, arbitrary-byte fuzzing, and card geometry bounds.
-- **15 planted bugs (`bench/sabotage.py`):** injects text leaks, undeclared capabilities, broken merges, and extension blind spots into throwaway copies and requires all 15 to fail.
+- **57 Blood tests (`blood check && blood test`):** includes `pkg/verify` conformance across both decoders, secret-swapping privacy invariance, monoid merge laws, arbitrary-byte fuzzing, and card geometry bounds.
+- **17 planted bugs (`bench/sabotage.py`):** injects text leaks, undeclared capabilities, broken merges, and missing-log blind spots into throwaway copies and requires all 17 to fail.
 - **Structural oracle (`bench/oracle.py`):** independent multi-core Python recount; matches every structural metric.
 - **Engine & offline browser parity (`bench/fleet.ts`, `bench/wasm.ts`, `bench/page.ts`):** verifies zero WASM imports, byte-identical card and rules between WASM and native, and offline execution from disk in Chromium, Firefox and WebKit on every pull request.
 - **Manual phrase audit:** 31 of 38 flagged replies were real; 8 of 60 unflagged replies were misses (recall near one half; reported as a floor).

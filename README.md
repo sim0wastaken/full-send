@@ -119,7 +119,7 @@ The aggressive permissions in [reference/](reference/) stay out of the generator
 
 ## How bad is yours?
 
-![Pain 33 out of 100, grade C, The whale watcher. 4,377 agents, 39.0B tokens.](hbiy/web/card.png)
+![Pain 32 out of 100, grade C, Percussive maintenance. 4,706 agents, 41.3B tokens.](hbiy/web/card.png)
 
 I used to audit my sessions by hand. Find the first place the agent said “done.” Read the very next thing you typed.
 
@@ -127,9 +127,9 @@ If it was “open it on your phone,” put that in the acceptance test. If it wa
 
 > opus xhigh for reading a website? wtf are you doing with my tokens
 
-Now a machine does it for you. Open [**the page**](https://sim0wastaken.github.io/full-send/) (one file, zero-import WebAssembly, works with Wi-Fi off) and drop in `~/.claude/projects` and `~/.codex/sessions`, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and method](hbiy/README.md)).
+Now a machine does it for you. Open [**the page**](https://sim0wastaken.github.io/full-send/) (one file, zero-import WebAssembly, works with Wi-Fi off) and drop in `~/.claude/projects`, `~/.codex/sessions` and `~/.codex/archived_sessions`, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and method](hbiy/README.md)).
 
-On my 11.3 GB of logs across 155 active days, it scored **33/100, grade C, “The whale watcher”** in 0.66 s natively (2.9 s in Chrome). My worst offenses were 29.7k huge-context calls for tiny answers, one agent calling a broken MCP server 511 times in a row, and 12.9% of answered “done” claims needing a follow-up.
+On my 12.4 GB of logs across 172 active days, it scored **32/100, grade C, “Percussive maintenance”** in 0.77 s natively (about 3.2 s in Chrome). My worst offenses were 13.8k failed tool calls (including one agent calling a broken MCP server 511 times in a row), 31.6k huge-context calls for tiny answers, and 11.4% of answered “done” claims needing a follow-up.
 
 If you also want delegation counts from a local T3 Code database (read-only, no message text, schema 0.1.16, [counting rules](guides/05-prompts.md)), run `python3 tools/retrospective.py --days 14`. In my two-week sample on one machine, 37 parent threads produced 289 delegation records and **253 distinct child threads**.
 

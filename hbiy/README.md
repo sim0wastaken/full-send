@@ -1,16 +1,16 @@
 # How bad is yours?
 
-![Pain 33 out of 100, grade C, The whale watcher. 4,377 agents, 39.0B tokens.](web/card.png)
+![Pain 32 out of 100, grade C, Percussive maintenance. 4,706 agents, 41.3B tokens.](web/card.png)
 
-It read 11.3 GB of my Claude Code and Codex logs (4,461 files, 155 active days) in **0.66 s** natively (**2.9 s** in Chrome) and called me **“The whale watcher” (33/100, grade C)**: 29.7k calls carrying 150k+ tokens for answers under 200, one agent calling a broken MCP server 511 times in a row, and 12.9% of answered "done" claims needing a follow-up.
+It read 12.4 GB of my Claude Code and Codex logs (4,791 files, 172 active days) in **0.77 s** natively (about **3.2 s** in Chrome) and called me **“Percussive maintenance” (32/100, grade C)**: 13.8k failed tool calls (including one agent calling a broken MCP server 511 times in a row), 31.6k calls carrying 150k+ tokens for answers under 200, and 11.4% of answered "done" claims needing a follow-up.
 
-**[Run it on yours](https://sim0wastaken.github.io/full-send/)** (one self-contained HTML file; works with Wi-Fi off). Pick `~/.claude/projects` and `~/.codex/sessions`. Both folders are hidden; on a Mac, press `Cmd+Shift+G` in the picker and paste the path. Phones hold no logs, and the page says so.
+**[Run it on yours](https://sim0wastaken.github.io/full-send/)** (one self-contained HTML file; works with Wi-Fi off). Pick `~/.claude/projects`, `~/.codex/sessions`, and (if it exists) `~/.codex/archived_sessions` with the same Codex button; picks add up, and picking a folder again replaces it. Those folders are hidden: on a Mac, press `Cmd+Shift+G` in the picker and paste the path. Phones hold no logs, and the page says so.
 
 `hbiy` scores five habits (Premature victory, Thrash, Context tax, Fleet pileup, Overqualified), draws a 1200x675 card, writes rules for `AGENTS.md` or `CLAUDE.md`, and compares equal stretches before and after a rule change to check whether the rule worked. Fleet size is shown and never scored. Per-model follow-up rates require 20+ answered claims, always show 95% intervals, and say so when the intervals overlap (no ranking).
 
 ## Download the CLI
 
-Grab a prebuilt archive from GitHub release `hbiy-v0.1.0` (`hbiy-<macos-arm64|linux-x64|linux-arm64>.tar.gz`), with `SHA256SUMS` and a GitHub attestation:
+The CLI reads `~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions` by default (`--claude DIR` and `--codex DIR` replace defaults and can be repeated). Grab a prebuilt archive from GitHub release `hbiy-v0.1.0` (`hbiy-<macos-arm64|linux-x64|linux-arm64>.tar.gz`), with `SHA256SUMS` and a GitHub attestation:
 
 ```sh
 gh attestation verify hbiy-macos-arm64.tar.gz --repo sim0wastaken/full-send
@@ -38,6 +38,7 @@ Common commands:
 - Codex logs written January to August 2026 mostly lack shell results (April has them), so failures there are undercounted.
 - `--since-rules` takes one repo's commit date and compares the whole fleet around it.
 - Comparisons show what changed, never why; models and tasks changed too. Per-model follow-up rates are unadjusted for task mix, and the adjusted tool-failure and tiny-answer columns have no intervals.
+- "All time" means every log still on disk. Claude Code deletes old sessions after 30 days unless you change `cleanupPeriodDays`. Claude Desktop keeps its agent sessions elsewhere; `--claude DIR` can point there.
 - Only Claude Code and Codex logs. T3 Code runs both, so its threads are included.
 - Thresholds are my opinion, on one screen in [`core/verdict.blood`](core/verdict.blood).
 
@@ -61,8 +62,8 @@ node web/build.ts hbiy.wasm site             # needs Node 26 and wasm-ld (BLOOD_
 Checks:
 
 ```sh
-blood check && blood test                    # 56 tests
-python3 bench/sabotage.py "$(which blood)"   # 15 planted bugs, all must fail
+blood check && blood test                    # 57 tests
+python3 bench/sabotage.py "$(which blood)"   # 17 planted bugs, all must fail
 python3 bench/oracle.py                      # independent Python structural recount
 node bench/fleet.ts fleet                    # generate a synthetic fleet
 node bench/wasm.ts hbiy.wasm ./hbiy fleet/claude fleet/codex

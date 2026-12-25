@@ -109,6 +109,8 @@ test "skip words drop a project by folder, by root or by working directory" {
         assert some.coverage.files == 1 && some.coverage.skipped == 3 && some.coverage.unplaced == 1 && some.tally.calls == 2
         let rooted = all(hbiy.cli.Options { skip: ["acme"], claude: ["/claude/-work-Acme"], codex: ["/none"], ..options() }, 0)?
         assert rooted.coverage.files == 0 && rooted.coverage.skipped == 1
+        let nested = all(hbiy.cli.Options { claude: ["/claude", "/claude/-work-mine/"], ..options() }, 0)?
+        assert nested.coverage.files == 5 && nested.tally.calls == 8
     }
 }
 
