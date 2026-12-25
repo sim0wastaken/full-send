@@ -119,17 +119,19 @@ The aggressive permissions in [reference/](reference/) stay out of the generator
 
 ## How bad is yours?
 
-![Pain 32 out of 100, grade C, Percussive maintenance. 4,706 agents, 41.3B tokens.](hbiy/web/card.png)
+![Pain 32 out of 100, grade C, Percussive maintenance. A pixel-art yeti chases a skier down a slope above five habit bars. 4,706 agents, 113 at once, 41.3B tokens.](hbiy/web/card.png)
 
-I used to audit my sessions by hand. Find the first place the agent said “done.” Read the very next thing you typed.
+Here's the part I used to do by hand. Find the first place the agent said “done.” Read the very next thing you typed.
 
 If it was “open it on your phone,” put that in the acceptance test. If it was “who moved staging,” pick a release owner. If it was this, maybe change the model picker.
 
 > opus xhigh for reading a website? wtf are you doing with my tokens
 
-Now a machine does it for you. Open [**the page**](https://sim0wastaken.github.io/full-send/) (one file, zero-import WebAssembly, works with Wi-Fi off) and drop in `~/.claude/projects`, `~/.codex/sessions` and `~/.codex/archived_sessions`, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and method](hbiy/README.md)).
+`hbiy` automates that audit across your Claude Code and Codex log folders (`~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions`). Open [**the page**](https://sim0wastaken.github.io/full-send/) (one offline file, works with Wi-Fi off) and drop them in, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and full numbers](hbiy/README.md)).
 
-On my 12.4 GB of logs across 172 active days, it scored **32/100, grade C, “Percussive maintenance”** in 0.77 s natively (about 3.2 s in Chrome). My worst offenses were 13.8k failed tool calls (including one agent calling a broken MCP server 511 times in a row), 31.6k huge-context calls for tiny answers, and 11.4% of answered “done” claims needing a follow-up.
+On my 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”**
+
+Up to a quarter of my tokens went to four habits. Some of those calls were needed, so that quarter is a ceiling, and cached context costs less, so it isn't a share of my bill. My favorite receipt buried in there: one agent sent 511 different requests to the same tool in 26 seconds while every reply told it to wait 60 seconds.
 
 If you also want delegation counts from a local T3 Code database (read-only, no message text, schema 0.1.16, [counting rules](guides/05-prompts.md)), run `python3 tools/retrospective.py --days 14`. In my two-week sample on one machine, 37 parent threads produced 289 delegation records and **253 distinct child threads**.
 

@@ -85,7 +85,7 @@ pub fn probe(source: Source, skip: Vec<str>, window: Window, log: [u8], open: bo
 @derive(Copy, Eq, Show)
 pub struct Findings { pub before: Report, pub after: Report }
 
-/// Where to find one slice per session: the longest copy, or a skipped one if any copy was skipped, because
+/// Where to find one slice per session: the copy with more bytes, or a skipped one if any copy was skipped, because
 /// a shorter path can hide the project the user left out. Session 0 is unknown and never a copy.
 priv fn distinct(slices: Vec<Slice>) -> Vec<u64> {
     let seen: Map<u64, u64> = Map.new()

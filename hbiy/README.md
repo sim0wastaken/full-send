@@ -1,16 +1,23 @@
 # How bad is yours?
 
-![Pain 32 out of 100, grade C, Percussive maintenance. 4,706 agents, 41.3B tokens.](web/card.png)
+![Pain 32 out of 100, grade C, Percussive maintenance. A pixel-art yeti chases a skier down a slope above five habit bars. 4,706 agents, 113 at once, 41.3B tokens.](web/card.png)
 
-It read 12.4 GB of my Claude Code and Codex logs (4,791 files, 172 active days) in **0.77 s** natively (about **3.2 s** in Chrome) and called me **“Percussive maintenance” (32/100, grade C)**: 13.8k failed tool calls (including one agent calling a broken MCP server 511 times in a row), 31.6k calls carrying 150k+ tokens for answers under 200, and 11.4% of answered "done" claims needing a follow-up.
+`hbiy` reads the Claude Code and Codex logs from the folders you pick (or the three default folders in the CLI), scores five bad habits, writes rules for `AGENTS.md` or `CLAUDE.md`, and lets you run it again later to check whether a rule worked.
 
-**[Run it on yours](https://sim0wastaken.github.io/full-send/)** (one self-contained HTML file; works with Wi-Fi off). Pick `~/.claude/projects`, `~/.codex/sessions`, and (if it exists) `~/.codex/archived_sessions` with the same Codex button; picks add up, and picking a folder again replaces it. Those folders are hidden: on a Mac, press `Cmd+Shift+G` in the picker and paste the path. Phones hold no logs, and the page says so.
+**[Run it on yours](https://sim0wastaken.github.io/full-send/)** (one self-contained HTML file, about 350 KB; works with Wi-Fi off). Pick `~/.claude/projects`, `~/.codex/sessions`, and (if it exists) `~/.codex/archived_sessions` with the same Codex button; picks add up, and picking a folder again refreshes it. You can also drag folders in, except in Chrome on a saved copy, where the page tells you to use the buttons. One session counts once however you reach it. Those folders are hidden: on a Mac, press `Cmd+Shift+G` in the picker and paste the path. Phones hold no logs, and the page says so.
 
-`hbiy` scores five habits (Premature victory, Thrash, Context tax, Fleet pileup, Overqualified), draws a 1200x675 card, writes rules for `AGENTS.md` or `CLAUDE.md`, and compares equal stretches before and after a rule change to check whether the rule worked. Fleet size is shown and never scored. Per-model follow-up rates require 20+ answered claims, always show 95% intervals, and say so when the intervals overlap (no ranking).
+On my 12.4 GB of logs (8.8 GB on disk, 4,791 files, 172 active days):
+
+- **Speed:** 0.82 s natively (median of 12 runs, 14-core M3 Max, warm cache, about 300 MB peak memory; leaving projects out costs about 0.3 s more), about 3.2 s in Chrome.
+- **Score:** 32/100, grade C, “Percussive maintenance.”
+- **Token ceiling:** up to 10.1B of 41.3B tokens (about a quarter) went to oversized context for tiny answers, top models only looking at files, failure streaks, and cold caches. Some calls were needed, so it is a ceiling, and 97% of context came from cache, so it is not a share of spend.
+- **Receipts:** 13.8k failed tool calls (including one agent sending 511 different requests to the same tool in 26 seconds while every reply told it to retry after 60 seconds), 31.6k calls carrying 150k+ tokens for answers under 200 tokens, 16.3k frontier calls only reading or searching, and 11.4% of answered "done" claims needing a follow-up.
+
+`hbiy` scores five habits (Premature victory, Thrash, Context tax, Fleet pileup, Overqualified), draws a 1200x675 card (the worse your score, the closer the yeti chases the skier), writes rules for `AGENTS.md` or `CLAUDE.md`, and compares equal stretches before and after a rule change (answering better, worse, or too close to call). Fleet size is shown and never scored. Per-model follow-up rates require 20+ answered claims, always show 95% intervals, and say so when the intervals overlap (no ranking).
 
 ## Download the CLI
 
-The CLI reads `~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions` by default (`--claude DIR` and `--codex DIR` replace defaults and can be repeated). Grab a prebuilt archive from GitHub release `hbiy-v0.1.0` (`hbiy-<macos-arm64|linux-x64|linux-arm64>.tar.gz`), with `SHA256SUMS` and a GitHub attestation:
+The CLI reads `~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions` by default (`--claude DIR` and `--codex DIR` replace defaults and can be repeated). One session counts once however you reach it. Grab a prebuilt archive from GitHub release `hbiy-v0.1.0` (`hbiy-<macos-arm64|linux-x64|linux-arm64>.tar.gz`), with `SHA256SUMS` and a GitHub attestation:
 
 ```sh
 gh attestation verify hbiy-macos-arm64.tar.gz --repo sim0wastaken/full-send
@@ -44,7 +51,7 @@ Common commands:
 
 ## Privacy
 
-- **Web page:** The log reader is a zero-import WebAssembly module with no access to network, disk, or clock. A Content-Security-Policy blocks fetches, forms, external scripts, images, and styles. That policy does not cover clicked links or WebRTC, so the honest proof is to save the page, turn off Wi-Fi, and open it from disk (tested offline in Chromium, Firefox and WebKit on every pull request). Chrome asks to "upload" files for any folder picker; nothing is uploaded.
+- **Web page:** The log reader is a zero-import WebAssembly module with no access to network, disk, or clock. A Content-Security-Policy blocks fetches, forms, external scripts, images, and styles. That policy does not cover clicked links or WebRTC, so the honest proof is to save the page, turn off Wi-Fi, and open it from disk (tested offline in Chromium, Firefox, and WebKit on every pull request). Chrome asks to "upload" files for any folder picker; nothing is uploaded.
 - **Native CLI:** The compiler refuses to build if `Event` or `Report` gains a text field, or if a package uses the network or starts a process without declaring it. Tests check that swapping every secret in a generated log leaves output byte-for-byte identical, and `--skip` filters by both folder name and logged working directory.
 - **Limits:** The decoder reads text, so a bug could turn text into a wrong number. Cards show real counts, so check before posting. `--since-rules` uses Blood's git package, which may call foreign code.
 
@@ -62,8 +69,8 @@ node web/build.ts hbiy.wasm site             # needs Node 26 and wasm-ld (BLOOD_
 Checks:
 
 ```sh
-blood check && blood test                    # 57 tests
-python3 bench/sabotage.py "$(which blood)"   # 17 planted bugs, all must fail
+blood check && blood test                    # 58 tests
+python3 bench/sabotage.py "$(which blood)"   # 20 planted bugs, all must fail
 python3 bench/oracle.py                      # independent Python structural recount
 node bench/fleet.ts fleet                    # generate a synthetic fleet
 node bench/wasm.ts hbiy.wasm ./hbiy fleet/claude fleet/codex
