@@ -131,7 +131,7 @@ If it was “open it on your phone,” put that in the acceptance test. If it wa
 
 It's written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026) so the compiler refuses to build if log text can be stored in the report, and one engine builds both the native CLI and the offline page. Every pull request that touches it runs 20 planted bugs: 4 stopped by the compiler, 16 caught by tests.
 
-On my 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”**
+On my 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”** A rough grade doesn't mean you're a bad engineer: the criteria in [`hbiy/core/verdict.blood`](hbiy/core/verdict.blood) are brutal on purpose (half the score is your worst habit, and failed calls cost points above 1 in 100), and trying big, useful things wastes some tokens. Pain runs 0 (clean) to 100 (awful), grading habits in the logs so you can cut avoidable waste and beat your own number.
 
 Up to a quarter of my tokens went to four habits. Some of those calls may have been needed, so that quarter is a ceiling, and cached context costs less, so it isn't a share of my bill. My favorite receipt buried in there: one agent sent 511 different requests to the same tool in 26 seconds while every reply told it to wait 60 seconds.
 
