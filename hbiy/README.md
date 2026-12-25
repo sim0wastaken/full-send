@@ -9,7 +9,7 @@
 On my 12.4 GB of logs (8.8 GB on disk, 4,791 files, 172 active days):
 
 - **Speed:** 0.82 s natively (median of 12 runs, 14-core M3 Max, warm cache, about 300 MB peak memory; leaving projects out costs about 0.3 s more), about 3.2 s in Chrome.
-- **Score:** 32/100, grade C, “Percussive maintenance.”
+- **Score:** 32/100 pain, grade C, “Percussive maintenance.” A rough grade doesn't mean you're a bad engineer: trying big, useful things wastes some tokens, and the criteria in [`core/verdict.blood`](core/verdict.blood) are brutal on purpose (half the score is your single worst habit; failed calls cost points above 1 in 100, top-model calls only reading or searching above 3 in 100, “done” claims needing a follow-up above 5 in 100). Pain runs 0 (clean) to 100 (awful): A under 15, B under 30, C under 45, D under 60, F from 60. It grades log habits so you can cut waste and beat your own baseline.
 - **Token ceiling:** up to 10.1B of 41.3B tokens (about a quarter) went to oversized context for tiny answers, top models only looking at files, failure streaks, and cold caches. Some calls may have been needed, so it is a ceiling, and 97% of context came from cache, so it is not a share of spend.
 - **Receipts:** 13.8k failed tool calls (including one agent sending 511 different requests to the same tool in 26 seconds while every reply told it to retry after 60 seconds), 31.6k calls carrying 150k+ tokens for answers under 200 tokens, 16.3k frontier calls only reading or searching, and 11.4% of answered "done" claims needing a follow-up.
 
