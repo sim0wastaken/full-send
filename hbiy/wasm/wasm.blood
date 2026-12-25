@@ -1,0 +1,50 @@
+/// Two pure functions. `hbiy_probe` turns one log into an opaque slice, `hbiy_report` turns all slices
+/// into a page of text and pictures. The page holds the slices, so the module keeps no state and memory
+/// for a log is free again as soon as it's read.
+namespace hbiy.wasm
+
+/// Copies `bytes` out. Returns the length needed when `out` is too small, so the caller can retry.
+priv fn give(bytes: [u8], mut out: [u8]) -> u32 {
+    if bytes.len() <= out.len() {
+        for i in 0..bytes.len() { out[i] = bytes[i] }
+    }
+    bytes.len().to_u32()
+}
+
+/// `source` is 0 for Claude Code and 1 for Codex. `skip` holds one word per line.
+@export("hbiy_probe")
+pub fn hbiy_probe(source: u32, open: u32, skip: [u8], log: [u8], mut out: [u8]) -> u32 {
+    let words: Vec<str> = []
+    for line in (skip.to_str() ?? "").lines() {
+        if hbiy.skip_word(line) is .Some(w) { words.push(w) }
+    }
+    let slice = hbiy.probe(if source == 0 { .Claude } else { .Codex }, words, hbiy.Window {}, log, open != 0)
+    let v: Vec<u8> = []
+    let packed = v.into_buf()
+    slice.pack(mut packed)
+    give(packed.view_of(), mut out)
+}
+
+/// `slices` is a row of slices, each after its length as four little-endian bytes. The result is three
+/// texts, each before a zero byte: the card, the report and the fixes. Empty when a slice is damaged.
+@export("hbiy_report")
+pub fn hbiy_report(slices: [u8], elapsed_ms: u32, mut out: [u8]) -> u32 {
+    try {
+        let all: Vec<hbiy.Slice> = []
+        let at: u64 = 0
+        while at + 4 <= slices.len() {
+            let n = slices[at].to_u64() + slices[at + 1].to_u64() * 256 + slices[at + 2].to_u64() * 65_536 + slices[at + 3].to_u64() * 16_777_216
+            at += 4
+            if at + n > slices.len() { return 0 }
+            let one = slices[at..at + n]
+            let r = bind.reader(one)?
+            let s: hbiy.Slice = bind.Pack.unpack(one, mut r)?
+            bind.finished(one, r)?
+            all.push(s)
+            at += n
+        }
+        let found = hbiy.gather(all, hbiy.Coverage { workers: 1, elapsed_ms: elapsed_ms.to_u64() }, 0).after
+        let page = "${hbiy.card(found).svg()}\0${hbiy.terminal(found, false)}${hbiy.models(found, false)}\0${hbiy.fixes(found)}\0"
+        give(page, mut out)
+    } catch { _ => 0 }
+}

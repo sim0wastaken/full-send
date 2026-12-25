@@ -1,10 +1,8 @@
 /// The privacy boundary. Decoders turn log lines into `Event`; nothing downstream sees the line.
-/// Every type here derives `Copy`, which the compiler refuses for anything owning text or a buffer,
-/// so a prompt, path or secret has no representation past this file.
+/// Every type here derives `Copy`, which the compiler refuses for anything owning text or a buffer, so
+/// no prompt, path or secret can be carried along. A number can still encode one: `Act.print`, `Act.id`
+/// and `Edit.*` are 64-bit fingerprints. Keeping those out of a report is checked by tests, not types.
 namespace hbiy
-
-@derive(Copy, Eq, Show)
-pub enum Tier { Frontier, Workhorse, Cheap, Unknown }
 
 @derive(Copy, Eq, Show)
 pub enum Voice { Human, Machine }
@@ -12,7 +10,11 @@ pub enum Voice { Human, Machine }
 @derive(Copy, Eq, Hash, Show)
 pub enum Reply { MovesOn, Chase, Pushback }
 
+/// What a tool call does. Failure rates differ a lot between these.
 @derive(Copy, Eq, Show)
+pub enum Work { Shell, Edit, Look, Other }
+
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Usage {
     pub fresh: u64 = 0
     pub written: u64 = 0
@@ -20,50 +22,78 @@ pub struct Usage {
     pub output: u64 = 0
 }
 
-/// Tokens the model had to look at for one call.
-pub fn Usage.context(u: Usage) -> u64 { u.fresh + u.written + u.cached }
+/// Tokens the model had to look at for one call. Logs are untrusted, so token sums saturate.
+pub fn Usage.context(u: Usage) -> u64 { u.fresh.saturating_add(u.written).saturating_add(u.cached) }
 
-/// `Act.print`, `Edit.*` and `Call.model` are 64-bit fingerprints used for equality inside one run.
-/// `Report` has no field for them.
+pub fn Usage.processed(u: Usage) -> u64 { u.context().saturating_add(u.output) }
+
+pub fn Usage.plus(a: Usage, b: Usage) -> Usage {
+    Usage {
+        fresh: a.fresh.saturating_add(b.fresh),
+        written: a.written.saturating_add(b.written),
+        cached: a.cached.saturating_add(b.cached),
+        output: a.output.saturating_add(b.output),
+    }
+}
+
+/// `family` is the model that wrote the message or made the call. An `Edit` only counts once the
+/// `Outcome` with its id says it worked.
 @derive(Copy, Eq, Show)
 pub enum Signal {
     Prompt { voice: Voice, reply: Reply }
-    Closing { claim: bool }
-    Call { tier: Tier, model: u64, usage: Usage, errand: bool }
-    Act { id: u64, print: u64 }
-    Edit { file: u64, forward: u64, inverse: u64 }
+    Closing { claim: bool, family: Family }
+    Call { family: Family, usage: Usage, errand: bool }
+    Act { id: u64, print: u64, work: Work, family: Family }
+    Edit { id: u64, file: u64, forward: u64, inverse: u64 }
     Outcome { id: u64, ok: bool }
     Interrupted
     Compacted
 }
 
+/// `at` is Unix seconds, 0 when the log had no usable timestamp.
 @derive(Copy, Eq, Show)
 pub struct Event { pub at: u64, pub signal: Signal }
 
-/// Unix seconds of `YYYY-MM-DDTHH:MM:SS...`; 0 when the text has another shape.
+const MONTHS: [u64; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/// Unix seconds of an RFC 3339 timestamp with a zone; 0 for anything else.
 pub fn epoch_seconds(b: [u8]) -> u64 {
-    if b.len() < 19 { return 0 }
-    let y = digits(b, 0, 4)
-    let m = digits(b, 5, 7)
-    let d = digits(b, 8, 10)
-    if y < 1970 || m < 1 || m > 12 || d < 1 { return 0 }
+    if b.len() < 20 || b[4] != '-' || b[7] != '-' || b[10] != 'T' || b[13] != ':' || b[16] != ':' { return 0 }
+    let .Some(y) = digits(b, 0, 4) else { return 0 }
+    let .Some(m) = digits(b, 5, 7) else { return 0 }
+    let .Some(d) = digits(b, 8, 10) else { return 0 }
+    let .Some(hour) = digits(b, 11, 13) else { return 0 }
+    let .Some(minute) = digits(b, 14, 16) else { return 0 }
+    let .Some(second) = digits(b, 17, 19) else { return 0 }
+    if y < 1970 || m < 1 || m > 12 || d < 1 || d > MONTHS[m - 1] || hour > 23 || minute > 59 || second > 60 { return 0 }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+    if m == 2 && d == 29 && !leap { return 0 }
+    let i: u64 = 19
+    if b[i] == '.' {
+        i += 1
+        while i < b.len() && b[i] >= '0' && b[i] <= '9' { i += 1 }
+    }
     let shifted = if m <= 2 { y - 1 } else { y }
-    let era = shifted / 400
     let yoe = shifted % 400
-    let mp = (m + 9) % 12
-    let doy = (153 * mp + 2) / 5 + d - 1
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-    let days = era * 146_097 + doe
-    if days < 719_468 { return 0 }
-    (days - 719_468) * 86_400 + digits(b, 11, 13) * 3_600 + digits(b, 14, 16) * 60 + digits(b, 17, 19)
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1
+    let days = shifted / 400 * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+    let local = days * 86_400 + hour * 3_600 + minute * 60 + second
+    if i + 1 == b.len() && b[i] == 'Z' { return local }
+    if i + 6 != b.len() || b[i + 3] != ':' { return 0 }
+    let .Some(oh) = digits(b, i + 1, i + 3) else { return 0 }
+    let .Some(om) = digits(b, i + 4, i + 6) else { return 0 }
+    let offset = oh * 3_600 + om * 60
+    if b[i] == '-' { return local + offset }
+    if b[i] == '+' { return local.saturating_sub(offset) }
+    0
 }
 
-priv fn digits(b: [u8], from: u64, to: u64) -> u64 {
+priv fn digits(b: [u8], from: u64, to: u64) -> Option<u64> {
     let n: u64 = 0
     for i in from..to {
         let c = b[i]
-        if c < '0' || c > '9' { return 0 }
+        if c < '0' || c > '9' { return .None }
         n = n * 10 + (c - '0').to_u64()
     }
-    n
+    .Some(n)
 }

@@ -1,0 +1,199 @@
+/// One small log per rule, each a case that was once counted wrong.
+namespace hbiy.behaviour
+
+const T: str = "\"timestamp\":\"2026-12-01T10:00:00Z\""
+
+fn claude(lines: Vec<str>) -> hbiy.Report { hbiy.laws.report_of(.Claude, std.text.join(lines, "\n")) }
+
+fn codex(lines: Vec<str>) -> hbiy.Report { hbiy.laws.report_of(.Codex, std.text.join(lines, "\n")) }
+
+fn call(id: str, usage: str) -> str {
+    "{$T,\"type\":\"assistant\",\"message\":{\"id\":\"$id\",\"model\":\"claude-opus-5\",\"stop_reason\":\"tool_use\",\"usage\":{$usage},\"content\":[]}}"
+}
+
+fn tool(id: str, name: str, input: str) -> str {
+    "{$T,\"type\":\"assistant\",\"message\":{\"id\":\"m$id\",\"model\":\"claude-opus-5\",\"stop_reason\":\"tool_use\",\"content\":[{\"type\":\"tool_use\",\"id\":\"$id\",\"name\":\"$name\",\"input\":{$input}}]}}"
+}
+
+fn result(id: str, failed: bool) -> str {
+    "{$T,\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"$id\",\"is_error\":$failed}]}}"
+}
+
+fn says(text: str) -> str { "{$T,\"type\":\"user\",\"message\":{\"content\":\"$text\"}}" }
+
+fn item(body: str) -> str { "{$T,\"type\":\"event_msg\",\"payload\":{\"type\":\"item_completed\",\"item\":{$body}}}" }
+
+fn tokens(total: u64, input: u64, cached: u64) -> str {
+    "{$T,\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"total_tokens\":$total},\"last_token_usage\":{\"input_tokens\":$input,\"cached_input_tokens\":$cached,\"output_tokens\":5}}}}"
+}
+
+test "token counts near the top of the range saturate" {
+    let huge = "\"input_tokens\":10000000000000000000,\"cache_read_input_tokens\":10000000000000000000,\"output_tokens\":18446744073709551615"
+    let r = claude([call("a", huge), call("b", huge)])
+    assert r.tally.calls == 2 && r.tally.usage.processed() == std.u64.MAX
+    assert hbiy.permille(std.u64.MAX, std.u64.MAX) >= 999
+}
+
+test "the first call after a compaction isn't a cache miss" {
+    let compact = "{$T,\"type\":\"user\",\"isCompactSummary\":true,\"message\":{\"content\":\"x\"}}"
+    let warm = "\"input_tokens\":1,\"cache_read_input_tokens\":180000"
+    assert claude([call("a", warm), compact, call("b", "\"input_tokens\":60000")]).tally.cold_calls == 0
+    assert claude([call("a", warm), call("b", "\"input_tokens\":60000")]).tally.cold_calls == 1
+}
+
+test "a thread that never had a cache can't lose it" {
+    assert claude([call("a", "\"input_tokens\":60000"), call("b", "\"input_tokens\":60000")]).tally.cold_calls == 0
+}
+
+test "later lines of a response update its usage, and a line without usage doesn't erase it" {
+    let r = claude([call("a", "\"output_tokens\":1"), result("x", false), call("a", "\"output_tokens\":9"), "{$T,\"type\":\"assistant\",\"message\":{\"id\":\"a\",\"model\":\"claude-opus-5\",\"content\":[]}}"])
+    assert r.tally.calls == 1 && r.tally.usage.output == 9
+    let anonymous = "{$T,\"type\":\"assistant\",\"message\":{\"model\":\"claude-opus-5\",\"usage\":{\"output_tokens\":2},\"content\":[]}}"
+    assert claude([anonymous.clone(), anonymous]).tally.calls == 2
+}
+
+test "editing between two runs of a failing command isn't a blind retry" {
+    let run = "\"type\":\"CommandExecution\",\"command\":[\"pytest\"]"
+    let edit = "\"type\":\"FileChange\",\"id\":\"e\",\"status\":\"completed\",\"changes\":{\"/a.py\":{}}"
+    let r = codex([item("$run,\"id\":\"1\",\"status\":\"failed\""), item(edit), item("$run,\"id\":\"2\",\"status\":\"completed\"")])
+    assert r.tally.retries == 0 && r.tally.edits == 1 && r.tally.outcomes == 3
+    assert codex([item("$run,\"id\":\"1\",\"status\":\"failed\""), item("$run,\"id\":\"2\",\"status\":\"completed\"")]).tally.retries == 1
+}
+
+test "both of two parallel failures can be retried blindly" {
+    let a = "\"command\":\"make a\""
+    let b = "\"command\":\"make b\""
+    let r = claude([
+        tool("1", "Bash", a), tool("2", "Bash", b), result("1", true), result("2", true), tool("3", "Bash", a), tool("4", "Bash", b),
+    ])
+    assert r.tally.retries == 2
+}
+
+test "a rejected edit changes nothing, in both formats" {
+    let edit = "\"file_path\":\"/a\",\"old_string\":\"x\",\"new_string\":\"y\""
+    let r = claude([tool("1", "Edit", edit), result("1", true), tool("2", "Edit", edit)])
+    assert r.tally.edits == 0 && r.tally.files == 0 && r.crowd.file_hours == 0 && r.tally.fails == 1
+    let declined = "\"type\":\"FileChange\",\"id\":\"e\",\"status\":\"declined\",\"changes\":{\"/a.py\":{}}"
+    assert codex([item(declined)]).tally.edits == 0
+}
+
+test "two agents only clash on a file when both edits landed" {
+    let log = "${tool("1", "Write", "\"file_path\":\"/a\"")}\n${result("1", false)}\n"
+    let denied = log.replace("\"is_error\":false", "\"is_error\":true")
+    let one = hbiy.probe(.Claude, [], hbiy.Window {}, log, false)
+    let two = hbiy.probe(.Claude, [], hbiy.Window {}, log, false)
+    let no = hbiy.probe(.Claude, [], hbiy.Window {}, denied, false)
+    assert hbiy.gather([one, two], hbiy.Coverage {}, 0).after.crowd.collisions == 1
+    assert hbiy.gather([no, hbiy.probe(.Claude, [], hbiy.Window {}, log, false)], hbiy.Coverage {}, 0).after.crowd.collisions == 0
+}
+
+test "only the last edit to a file can be reverted" {
+    let there = "\"file_path\":\"/a\",\"old_string\":\"x\",\"new_string\":\"y\""
+    let back = "\"file_path\":\"/a\",\"old_string\":\"y\",\"new_string\":\"x\""
+    let other = "\"file_path\":\"/a\",\"old_string\":\"p\",\"new_string\":\"q\""
+    assert claude([tool("1", "Edit", there), result("1", false), tool("2", "Edit", back), result("2", false)]).tally.reverts == 1
+    assert claude([
+        tool("1", "Edit", there), result("1", false), tool("3", "Edit", other), result("3", false), tool("2", "Edit", back), result("2", false),
+    ]).tally.reverts == 0
+}
+
+test "a result without a call, or given twice, isn't counted" {
+    let r = claude([result("ghost", true), tool("1", "Bash", "\"command\":\"make\""), result("1", true), result("1", true)])
+    assert r.tally.outcomes == 1 && r.tally.fails == 1
+}
+
+test "Codex tool calls belong to the response whose usage follows them" {
+    let look = item("\"type\":\"CommandExecution\",\"id\":\"1\",\"command\":[\"ls\"],\"status\":\"completed\",\"parsed_cmd\":[{\"type\":\"list_files\"}]")
+    let model = "{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-6-astra\"}}"
+    let r = codex([model, look, tokens(10, 10, 0), tokens(20, 10, 0)])
+    assert r.tally.calls == 2 && r.tally.frontier_errands == 1
+    assert codex([item("\"type\":\"McpToolCall\",\"id\":\"1\",\"tool\":\"x\",\"status\":\"completed\"")]).tally.outcomes == 1
+}
+
+test "a spiral charges the calls made after it formed" {
+    let bad = item("\"type\":\"CommandExecution\",\"id\":\"1\",\"command\":[\"x\"],\"status\":\"failed\"")
+    let r = codex([
+        bad.clone(), tokens(1, 1, 0), bad.clone(), tokens(2, 1, 0), bad.clone(), tokens(3, 1, 0), bad, tokens(4, 1, 0),
+    ])
+    assert r.tally.spirals == 1 && r.tally.spiral_calls == 1
+}
+
+test "a claim is charged to the model that made it" {
+    let done = "{$T,\"type\":\"assistant\",\"message\":{\"id\":\"a\",\"model\":\"claude-opus-5\",\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}"
+    let r = claude([done, says("what's left?"), call("b", "\"input_tokens\":1").replace("opus", "haiku")])
+    assert r.rows[hbiy.Family.Opus.index()].chases == 1 && r.rows[hbiy.Family.Haiku.index()].answered == 0
+}
+
+test "a thread that may still be running isn't a dead end" {
+    let log = "${says("build it")}\n${call("a", "\"input_tokens\":1")}"
+    assert hbiy.probe(.Claude, [], hbiy.Window {}, log, true).after.tally.unresolved == 1
+    assert hbiy.probe(.Claude, [], hbiy.Window {}, log, true).after.tally.dead_ends == 0
+    assert hbiy.probe(.Claude, [], hbiy.Window {}, log, false).after.tally.dead_ends == 1
+}
+
+test "events without a time stay off the timeline" {
+    let r = claude([call("a", "\"input_tokens\":1").replace(T, "\"timestamp\":\"soon\"")])
+    assert r.tally.calls == 1 && r.crowd.peak_agents == 0 && r.crowd.active_days == 0
+}
+
+test "skip words match the decoded working directory in both formats" {
+    let skip: Vec<str> = [hbiy.skip_word("my_Client") ?? "", hbiy.skip_word("caff\u{e8}") ?? ""]
+    let user = "{\"type\":\"user\",\"cwd\":\"/dev/my.client\",\"message\":{\"content\":\"x\"}}"
+    let window = hbiy.Window {}
+    assert hbiy.probe(.Claude, skip, window, user, false).skipped
+    assert hbiy.probe(.Claude, skip, window, user.replace("my.client", "my\\u002dclient"), false).skipped
+    assert hbiy.probe(.Codex, skip, window, "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/caff\\u00e8\"}}", false).skipped
+    assert hbiy.probe(.Codex, skip, window, "{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"\\/w\\/my_client\"}}", false).skipped
+    let mine = hbiy.probe(.Claude, skip, window, user.replace("my.client", "mine"), false)
+    assert !mine.skipped && !mine.unplaced && mine.after.tally.human_prompts == 1
+    let lost = hbiy.probe(.Claude, skip, window, says("x"), false)
+    assert lost.unplaced && lost.after.tally == hbiy.Tally {}
+    assert hbiy.skip_word("") is .None && hbiy.skip_word("_./") is .None
+}
+
+test "phrases match whole words, both languages and any apostrophe or accent" {
+    assert hbiy.claims_done("**Done.** All tests pass.") && hbiy.claims_done("Fatto, tutto in produzione")
+    assert !hbiy.claims_done("The abandoned branch is undone") && !hbiy.claims_done("Not merged yet. Two are fixed.")
+    assert !hbiy.claims_done("Non è ancora pronto.") && !hbiy.claims_done("È fatto? No, manca ancora il deploy.")
+    let filler = "x ".repeat(200)
+    assert !hbiy.claims_done("Fixed two of five. $filler The rest is not done.")
+    assert hbiy.reply_of("it doesn’t work on my phone") is .Pushback && hbiy.reply_of("non funziona") is .Pushback
+    assert hbiy.reply_of("perché non l'hai finito?") is .Pushback && hbiy.reply_of("PERCHÉ NON HAI finito") is .Pushback
+    assert hbiy.reply_of("what's left?") is .Chase && hbiy.reply_of("did you push it?") is .Chase
+    for next in ["nice, now merge and deploy it", "add an undo button", "fix the broken test", "make sure the header is blue"] {
+        assert hbiy.reply_of(next) is .MovesOn
+    }
+    assert hbiy.is_envelope("  <task-notification>x") && !hbiy.is_envelope("delegate this")
+}
+
+test "a command only looks when every stage does" {
+    for c in ["ls", " ls -la", "git log | head -5", "grep -r x . | sort | uniq", "find . -name x"] { assert hbiy.is_read_command(c) }
+    for c in [
+        "find . | xargs rm", "cat a.sql | psql", "cat $(rm x)", "cat `rm x`", "cat a\nrm b", "find . -delete", "find . -exec rm {} +",
+        "curl -s -X POST x", "lsof", "ls; rm x", "cat a > b", "ls || rm x",
+    ] { assert !hbiy.is_read_command(c) }
+}
+
+test "model names map to public families and nothing else" {
+    let cases: Vec<(str, hbiy.Family)> = [
+        ("claude-opus-5-6", .Opus), ("us.anthropic.claude-sonnet-5-v1:0", .Sonnet), ("claude-3-5-haiku-20241022", .Haiku),
+        ("gpt-6.3-astra", .Astra), ("gpt-6.2-sol", .Sol), ("gpt-5.1-codex", .Codex), ("gpt-5.1-codex-mini", .GptMini), ("openai/gpt-5", .Gpt),
+        ("gpt-4o", .Gpt), ("o3", .OSeries), ("o4-mini", .GptMini), ("gemini-2.5-pro", .GeminiPro), ("gemini-3-flash", .Flash),
+        ("gemini-4-neon", .Neon), ("acme-solar-opus", .Other), ("gpt-6-solar", .Gpt), ("", .Other), ("octopus", .Other),
+    ]
+    for c in cases {
+        let (name, want) = c
+        assert hbiy.family_of(name) == want
+    }
+}
+
+test "timestamps" {
+    assert hbiy.epoch_seconds("1970-01-01T00:00:00.000Z") == 0
+    assert hbiy.epoch_seconds("2026-12-25T14:23:05.123Z") == 1_798_208_585
+    assert hbiy.epoch_seconds("2026-12-25T16:23:05+02:00") == 1_798_208_585
+    assert hbiy.epoch_seconds("2026-12-25T09:23:05.5-05:00") == 1_798_208_585
+    assert hbiy.epoch_seconds("2024-02-29T23:59:59Z") == 1_709_251_199
+    for bad in ["yesterday", "2026-02-29T00:00:00Z", "2026-13-01T00:00:00Z", "2026-04-31T00:00:00Z", "2026-12-25T14:23:05", "2026-12-25T1x:23:05Z", "2026-12-25 14:23:05Z"] {
+        assert hbiy.epoch_seconds(bad) == 0
+    }
+}

@@ -1,0 +1,9 @@
+/// The same engine for a browser. It imports nothing, so the module has no way to reach a network, a disk
+/// or a clock. A page that loads it can still send the file anywhere; that is the page's promise to keep.
+Package {
+    name: "hbiy.wasm"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "hbiy" }]
+    ffi: Ffi { symbols: ["hbiy_probe", "hbiy_report"] }
+}

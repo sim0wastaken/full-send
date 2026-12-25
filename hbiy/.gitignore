@@ -1,6 +1,7 @@
 .blood/
 /hbiy
-hbiy-card.png
-hbiy-card.svg
+*.wasm
+hbiy-card.*
+hbiy-delta.*
 hbiy-fixes.md
 __pycache__/

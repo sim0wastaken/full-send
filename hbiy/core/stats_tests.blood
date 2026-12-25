@@ -1,0 +1,127 @@
+/// Scores, intervals and comparisons.
+namespace hbiy.stats
+
+fn near(a: f64, b: f64) -> bool { (a - b).abs() < 0.0005 }
+
+test "intervals match published Wilson values" {
+    let a = hbiy.Rate { hits: 15, of: 30, units: 1 }.interval()
+    assert near(a.low, 0.3315) && near(a.high, 0.6685)
+    let b = hbiy.Rate { hits: 0, of: 20, units: 1 }.interval()
+    assert b.low == 0.0 && near(b.high, 0.1611)
+}
+
+test "an interval holds its share, stays in range and widens when sessions disagree" {
+    verify.property(seed: 41, trials: 500) { mut t =>
+        let mixed = hbiy.Rate {}
+        for _ in 0..t.uint_span(1, 30) {
+            let of = t.pick(400)
+            mixed = mixed.merge(hbiy.Rate.one(t.pick(of + 1), of))
+        }
+        let i = mixed.interval()
+        let naive = hbiy.Rate { hits: mixed.hits, of: mixed.of }.interval()
+        0.0 <= i.low && i.low <= i.mid && i.mid <= i.high && i.high <= 1.0 && i.high - i.low >= naive.high - naive.low - 0.000001
+    }
+}
+
+test "the same numbers on both sides are never a change, and swapping sides swaps the verdict" {
+    verify.property(seed: 42, trials: 500) { mut t =>
+        let of = t.pick(3_000)
+        let a = hbiy.Rate.one(t.pick(of + 1), of)
+        let many = t.pick(3_000)
+        let b = hbiy.Rate.one(t.pick(many + 1), many)
+        let same = hbiy.shift(a, a)
+        let there = hbiy.shift(a, b)
+        let back = hbiy.shift(b, a)
+        (same is .Unclear || same is .Thin) && (there is .Better) == (back is .Worse) && (there is .Thin) == (back is .Thin)
+    }
+}
+
+test "a real drop is named, a small one isn't, and one session holding most of the data can't fake it" {
+    assert hbiy.shift(hbiy.Rate { hits: 60, of: 200 }, hbiy.Rate { hits: 20, of: 200 }) is .Better
+    assert hbiy.shift(hbiy.Rate { hits: 20, of: 200 }, hbiy.Rate { hits: 60, of: 200 }) is .Worse
+    assert hbiy.shift(hbiy.Rate { hits: 26, of: 100 }, hbiy.Rate { hits: 20, of: 100 }) is .Unclear
+    assert hbiy.shift(hbiy.Rate { hits: 9, of: 19 }, hbiy.Rate { hits: 0, of: 900 }) is .Thin
+    let calm = hbiy.Rate {}
+    for _ in 0..20 { calm = calm.merge(hbiy.Rate.one(1, 50)) }
+    let storm = calm.merge(hbiy.Rate.one(2_000, 2_500))
+    assert hbiy.shift(calm, storm) is .Unclear
+    assert hbiy.shift(hbiy.Rate { hits: calm.hits, of: calm.of }, hbiy.Rate { hits: storm.hits, of: storm.of }) is .Worse
+}
+
+test "scores stay in range and never improve when one count gets worse" {
+    verify.property(seed: 43, trials: 600) { mut t =>
+        let r = hbiy.laws.scored(mut t)
+        let v = hbiy.judge(r)
+        let worse = r
+        let which = t.pick(5)
+        if which == 0 && r.tally.chases < r.tally.answered { worse.tally.chases += 1 + t.pick(r.tally.answered - r.tally.chases) }
+        if which == 1 && r.tally.fails < r.tally.outcomes { worse.tally.fails += 1 + t.pick(r.tally.outcomes - r.tally.fails) }
+        if which == 2 && r.tally.squeaks < r.tally.calls { worse.tally.squeaks += 1 + t.pick(r.tally.calls - r.tally.squeaks) }
+        if which == 3 && r.crowd.collisions < r.crowd.file_hours { worse.crowd.collisions += 1 + t.pick(r.crowd.file_hours - r.crowd.collisions) }
+        if which == 4 && r.tally.dead_ends < r.tally.threads { worse.tally.dead_ends += 1 + t.pick(r.tally.threads - r.tally.dead_ends) }
+        let w = hbiy.judge(worse)
+        let ok = (v.score is .Some(_)) == (w.score is .Some(_)) && (v.score ?? 0) <= 100 && (w.score ?? 0) >= (v.score ?? 0)
+        for a in hbiy.AXES { ok = ok && (v.pain(a) ?? 0) <= 100 }
+        ok
+    }
+}
+
+test "missing data is left out instead of scored as clean" {
+    let r = hbiy.gather([], hbiy.Coverage {}, 0).after
+    r.tally.answered = 100
+    r.tally.chases = 100
+    assert hbiy.judge(r).pain(.Victory) == .Some(100) && hbiy.judge(r).score is .None
+    r.tally.outcomes = 100
+    r.tally.fails = 100
+    r.tally.files = 1
+    r.tally.hot_files = 0
+    assert hbiy.judge(r).pain(.Thrash) == .Some(100)
+}
+
+test "an axis without enough data says so everywhere" {
+    for answered in [0u64, 1, 19] {
+        let r = hbiy.gather([], hbiy.Coverage {}, 0).after
+        r.tally.claims = answered
+        r.tally.answered = answered
+        r.tally.chases = answered
+        r.rates[0] = hbiy.Rate.one(answered, answered)
+        let shown = "${hbiy.card(r).svg()}${hbiy.card(r).words}${hbiy.terminal(r, false)}${hbiy.fixes(r)}"
+        assert hbiy.card(r).words.contains("Premature victory: not enough data.")
+        assert !shown.contains("100.0%") && !shown.contains("answered \"done\"")
+    }
+    let r = hbiy.gather([], hbiy.Coverage {}, 0).after
+    r.tally.claims = 1_363
+    r.tally.answered = 249
+    r.tally.chases = 50
+    r.tally.pushbacks = 14
+    r.rates[0] = hbiy.Rate.one(64, 249)
+    assert hbiy.card(r).words.contains("64 of 249 answered \"done\"s needed a follow-up")
+    assert hbiy.terminal(r, false).contains("64 of the 249 answered needed a follow-up: 25.7%")
+}
+
+test "the model table hides thin rows and only ranks what is separated" {
+    let r = hbiy.gather([], hbiy.Coverage {}, 0).after
+    let opus = hbiy.Family.Opus.index()
+    let sol = hbiy.Family.Sol.index()
+    r.rows[opus].calls = 500
+    r.rows[sol].calls = 400
+    r.rows[opus].follow_up = hbiy.Rate { hits: 19, of: 19 }
+    r.rows[sol].follow_up = hbiy.Rate { hits: 2, of: 100 }
+    assert hbiy.followed(r).len() == 1 && !hbiy.models(r, false).contains("100.0%")
+    r.rows[opus].follow_up = hbiy.Rate { hits: 60, of: 100 }
+    assert hbiy.separated(hbiy.followed(r)) && hbiy.models(r, false).contains("Opus needed a follow-up more often than Sol")
+    r.rows[opus].follow_up = hbiy.Rate { hits: 5, of: 100 }
+    assert !hbiy.separated(hbiy.followed(r))
+}
+
+test "the adjusted failure rate removes the difference that comes from the tools alone" {
+    let r = hbiy.gather([], hbiy.Coverage {}, 0).after
+    let a = hbiy.Row { family: .Opus, outcomes: hbiy.ByWork { shell: 900, look: 100 }, fails: hbiy.ByWork { shell: 90, look: 1 } }
+    let b = hbiy.Row { family: .Sol, outcomes: hbiy.ByWork { shell: 100, look: 900 }, fails: hbiy.ByWork { shell: 10, look: 9 } }
+    a.failing = hbiy.Rate.one(91, 1_000)
+    b.failing = hbiy.Rate.one(19, 1_000)
+    r.rows[hbiy.Family.Opus.index()] = a
+    r.rows[hbiy.Family.Sol.index()] = b
+    r.tally.outcomes = 2_000
+    assert near(a.adjusted_failing(r) ?? 0.0, 0.055) && near(b.adjusted_failing(r) ?? 0.0, 0.055)
+}

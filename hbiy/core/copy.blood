@@ -39,47 +39,60 @@ pub fn Axis.label(a: Axis) -> str {
     }
 }
 
-/// The number behind an axis, short enough for the card.
-pub fn Axis.fact(a: Axis, r: Report) -> str {
+/// The number behind an axis with both of its counts, `.None` when the axis isn't scored. The card, its
+/// description, the terminal and the fixes all take it from here.
+pub fn Axis.fact(a: Axis, r: Report) -> Option<str> {
+    if judge(r).pain(a) is .None { return .None }
     let t = r.tally
-    match a {
-        .Victory => "${percent(t.pushbacks + t.chases, t.answered)} of \"done\" got chased",
-        .Thrash => "${percent(t.fails, t.outcomes)} of tool calls failed",
-        .Context => "${short(t.squeaks)} whales, tiny answers",
-        .Crowd => "${r.crowd.peak_agents} agents in 5 minutes",
-        .Routing => "${percent(t.frontier_errands, t.frontier_calls)} just looked around",
-    }
+    .Some(match a {
+        .Victory => "${short(t.pushbacks + t.chases)} of ${short(t.answered)} answered \"done\"s needed a follow-up",
+        .Thrash => "${short(t.fails)} of ${short(t.outcomes)} tool calls failed",
+        .Context => "${short(t.squeaks)} of ${short(t.calls)} calls: 150k+ in, under $SQUEAK out",
+        .Crowd => "${count(r.crowd.collisions, "file clash", "file clashes")}, ${short(t.dead_ends)} of ${count(t.threads, "thread")} hung",
+        .Routing => "${short(t.frontier_errands)} of ${short(t.frontier_calls)} frontier calls just looked",
+    })
 }
 
 /// The evidence under an axis in the terminal report.
 pub fn Axis.evidence(a: Axis, r: Report) -> Vec<str> {
     let t = r.tally
+    let rate = r.rates[a.index()].interval()
     match a {
         .Victory => [
-            "${short(t.claims)} times an agent declared victory. A person answered ${short(t.answered)} of them.",
-            "${t.chases} replies had to ask for the rest: finish it, merge it, prove it. ${t.pushbacks} said it was wrong.",
-            "You hit the brakes mid-turn ${t.interrupts} times.",
+            "${count(t.claims, "\"done\" claim")}. A person answered ${short(t.answered)}. The other ${short(t.claims - t.answered)} are unknown and count for nothing here.",
+            "${short(t.chases + t.pushbacks)} of the ${short(t.answered)} answered needed a follow-up: ${pct(rate.mid)}, 95% interval ${rate.text()}.",
+            "${count(t.chases, "reply asked", "replies asked")} for missing work or proof. ${short(t.pushbacks)} said it was wrong. A word list decides and misses some, so read this as a floor.",
+            "You interrupted ${count(t.interrupts, "turn")}.",
         ],
         .Thrash => [
-            "${short(t.fails)} of ${short(t.outcomes)} tool calls failed. ${t.spirals} spirals of 3 or more, longest ${t.longest_spiral} in a row.",
-            "${t.retries} times it reran the exact call that had just failed and changed nothing first.",
-            "${t.hot_files} files were edited $HOT+ times in one session. The record is ${t.hottest_file}. ${t.reverts} edits put the old text straight back.",
+            "${short(t.fails)} of ${short(t.outcomes)} tool calls failed: ${pct(rate.mid)}. ${count(t.spirals, "streak")} of $SPIRAL or more failures, the longest ${t.longest_spiral}.",
+            "${count(t.retries, "time")} it repeated a call that had just failed without doing anything else first.",
+            "${count(t.hot_files, "file")} got $HOT or more edits in one session. The record is ${t.hottest_file}. ${count(t.reverts, "edit")} put the old text straight back.",
         ],
         .Context => [
-            "${short(t.squeaks)} calls carried 150k+ tokens to say under $SQUEAK. That is ${short(t.squeak_tokens)} tokens of rereading.",
-            "${percent(t.usage.cached, t.usage.context())} of context came from cache. ${t.cold_calls} warm threads went cold and resent ${short(t.cold_tokens)} tokens.",
-            "${t.cold_idle} of those followed a break of 5 minutes or more. ${t.cold_switch} followed a model switch mid-thread.",
+            "${short(t.squeaks)} of ${short(t.calls)} calls carried 150k+ tokens to say under $SQUEAK. That is ${short(t.squeak_tokens)} tokens of rereading.",
+            "${percent(t.usage.cached, t.usage.context())} of context came from cache. A warm cache went cold ${count(t.cold_calls, "time")} and resent ${short(t.cold_tokens)} tokens.",
+            "${short(t.cold_idle)} of those followed a break of 5 minutes or more. ${short(t.cold_switch)} followed a switch to another model family.",
         ],
         .Crowd => [
-            "Peak: ${r.crowd.peak_agents} agents alive in the same 5 minutes, ${short(r.crowd.peak_hour_tokens)} tokens in the worst hour.",
-            "${r.crowd.collisions} times two or more agents edited the same file in the same hour.",
-            "${t.dead_ends} of ${t.threads} threads you started just stopped mid-work.",
+            "${short(r.crowd.collisions)} of ${short(r.crowd.file_hours)} file-hours had two or more agents changing the same file.",
+            "${short(t.dead_ends)} of ${count(t.threads, "thread")} you started stopped without a final answer. ${short(t.unresolved)} may still be running.",
         ],
         .Routing => [
-            "${short(t.frontier_errands)} frontier calls did nothing except read files, grep or browse.",
-            "They processed ${short(t.errand_tokens)} tokens. Cheap models got ${short(t.cheap_calls)} calls in total.",
+            "${short(t.frontier_errands)} of ${short(t.frontier_calls)} frontier calls did nothing except read files, search or browse.",
+            "They processed ${short(t.errand_tokens)} tokens. Cheap models got ${count(t.cheap_calls, "call")} in total. Some of that looking is part of hard thinking, so read this as a ceiling.",
         ],
     }
+}
+
+/// Where tokens went that a tidier fleet might not have spent. Every call is in one row at most.
+pub fn waste(t: Tally) -> [(str, u64); 4] {
+    [
+        ("inside failure streaks", t.waste_spiral),
+        ("resent after the cache went cold", t.waste_cold),
+        ("150k+ context for a tiny answer", t.waste_squeak),
+        ("frontier models only looking", t.waste_errand),
+    ]
 }
 
 pub fn Axis.fix_title(a: Axis) -> str {
@@ -96,7 +109,7 @@ pub fn Axis.fix_title(a: Axis) -> str {
 pub fn Axis.rules(a: Axis) -> Vec<str> {
     match a {
         .Victory => [
-            "Never write \"done\", \"fixed\" or \"shipped\" without the command you ran and what it printed.",
+            "Never write \"done\", \"fixed\" or \"shipped\" without naming the check you ran and its exit status. Summarise the output and leave out secrets, paths and customer data.",
             "Before the final message, reread the original request and list every requirement as verified, waived by the user or blocked with evidence.",
             "Done includes the boring part: committed, merged or deployed as asked, temporary branches and servers cleaned up. If one of those needs permission, say so in the first line.",
             "End with what is left. If nothing is left, say \"nothing left\".",
@@ -127,12 +140,32 @@ pub fn Axis.rules(a: Axis) -> Vec<str> {
 
 /// How to tell the rules worked.
 pub fn Axis.target(a: Axis, r: Report) -> str {
-    let t = r.tally
+    let now = pct(r.rates[a.index()].interval().mid)
     match a {
-        .Victory => "Now ${percent(t.pushbacks + t.chases, t.answered)} of answered victories got chased or disputed. Aim for under 10%.",
-        .Thrash => "Now ${percent(t.fails, t.outcomes)} of tool calls fail. Aim for under 3%, with no spiral longer than 5.",
-        .Context => "Now ${percent(t.squeaks, t.calls)} of calls are whales with tiny answers. Aim for under 5%.",
-        .Crowd => "Now ${r.crowd.collisions} same-hour file collisions. Aim for zero.",
-        .Routing => "Now ${percent(t.frontier_errands, t.frontier_calls)} of frontier calls only look. Aim for under 5%.",
+        .Victory => "Now $now of answered \"done\" claims need a follow-up. Aim for under 10%.",
+        .Thrash => "Now $now of tool calls fail. Aim for under 3%, with no streak longer than 5.",
+        .Context => "Now $now of calls carry 150k+ tokens for a tiny answer. Aim for under 5%.",
+        .Crowd => "Now ${short(r.crowd.collisions)} file-hours are shared by two or more agents. Aim for zero.",
+        .Routing => "Now $now of frontier calls only look. Aim for under 5%.",
+    }
+}
+
+/// What an axis counts, for a before and after table.
+pub fn Axis.measure(a: Axis) -> str {
+    match a {
+        .Victory => "\"done\" needed a follow-up",
+        .Thrash => "tool calls that failed",
+        .Context => "huge context, tiny answer",
+        .Crowd => "file-hours with 2+ agents",
+        .Routing => "frontier calls only looking",
+    }
+}
+
+pub fn Shift.word(s: Shift) -> str {
+    match s {
+        .Better => "better",
+        .Worse => "worse",
+        .Unclear => "too close to call",
+        .Thin => "not enough data",
     }
 }

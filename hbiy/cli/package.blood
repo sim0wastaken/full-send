@@ -5,6 +5,7 @@ Package {
     caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
     deps: [
         Dep { name: "hbiy" }
+        Dep { name: "git", source: .Blood, caps: [.Fs, .Env] }
         Dep { name: "image", source: .Blood, caps: [] }
     ]
 }

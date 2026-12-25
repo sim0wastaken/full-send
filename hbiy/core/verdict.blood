@@ -9,17 +9,9 @@ pub const AXES: [Axis; 5] = [Axis.Victory, Axis.Thrash, Axis.Context, Axis.Crowd
 @derive(Copy, Eq, Show)
 pub enum Grade { A, B, C, D, F }
 
-/// 0 is healthy, 100 is as bad as the scale goes. `.None` means too little data to say.
+/// Pain per axis: 0 is healthy, 100 is as bad as the scale goes. `.None` means too little data to say.
 @derive(Copy, Eq, Show)
-pub struct Verdict {
-    pub victory: Option<u64>
-    pub thrash: Option<u64>
-    pub context: Option<u64>
-    pub crowd: Option<u64>
-    pub routing: Option<u64>
-    pub score: Option<u64>
-    pub worst: Axis
-}
+pub struct Verdict { pub pains: [Option<u64>; 5], pub score: Option<u64>, pub worst: Axis }
 
 /// Maps `value` from `[good, bad]` to `[0, 100]`, clamped.
 pub fn ramp(value: u64, good: u64, bad: u64) -> u64 requires good < bad {
@@ -28,25 +20,41 @@ pub fn ramp(value: u64, good: u64, bad: u64) -> u64 requires good < bad {
     (value - good) * 100 / (bad - good)
 }
 
+/// A weighted mean of the parts that had enough chances to go wrong. A part without them is left out
+/// instead of counting as clean.
+@derive(Copy)
+priv struct Pain { sum: u64 = 0, weight: u64 = 0 }
+
+priv fn Pain.part(p: Pain, weight: u64, hits: u64, of: u64, floor: u64, good: u64, bad: u64) -> Pain requires good < bad {
+    if of < floor { return p }
+    Pain { sum: p.sum + weight * ramp(permille(hits, of), good, bad), weight: p.weight + weight }
+}
+
+priv fn Pain.mean(p: Pain) -> Option<u64> { if p.weight == 0 { .None } else { .Some(p.sum / p.weight) } }
+
+/// Axes that must have data before there is an overall score.
+const QUORUM: u64 = 3
+
 pub fn judge(r: Report) -> Verdict {
     let t = r.tally
+    let thrash = Pain {}
+        .part(2, t.fails, t.outcomes, 100, 10, 120)
+        .part(1, t.hot_files, t.files, ENOUGH, 5, 100)
+        .part(1, t.spirals, t.sessions, ENOUGH, 5, 150)
+    let context = Pain {}
+        .part(2, t.squeaks, t.calls, 100, 20, 250)
+        .part(1, t.heavy_uncached, t.heavy_context, HEAVY * 100, 20, 300)
+    let crowd = Pain {}
+        .part(1, r.crowd.collisions, r.crowd.file_hours, ENOUGH, 5, 100)
+        .part(1, t.dead_ends, t.threads, ENOUGH, 20, 300)
     let v = Verdict {
-        victory: if t.answered < 10 { .None } else { .Some(ramp(permille(t.pushbacks + t.chases, t.answered), 50, 500)) },
-        thrash: if t.outcomes < 100 { .None } else {
-            .Some((2 * ramp(permille(t.fails, t.outcomes), 10, 120)
-                + ramp(permille(t.hot_files, t.files), 5, 100)
-                + ramp(permille(t.spirals, t.sessions), 5, 150)) / 4)
-        },
-        context: if t.calls < 100 { .None } else {
-            .Some((ramp(permille(t.usage.fresh + t.usage.written, t.usage.context()), 20, 300)
-                + 2 * ramp(permille(t.squeaks, t.calls), 20, 250)) / 3)
-        },
-        crowd: if t.calls < 100 { .None } else {
-            .Some((ramp(r.crowd.peak_agents, 4, 40)
-                + ramp(permille(r.crowd.collisions, r.crowd.shared_files), 5, 100)
-                + ramp(permille(t.dead_ends, t.threads), 20, 300)) / 3)
-        },
-        routing: if t.frontier_calls < 100 { .None } else { .Some(ramp(permille(t.frontier_errands, t.frontier_calls), 30, 300)) },
+        pains: [
+            Pain {}.part(1, t.pushbacks + t.chases, t.answered, ENOUGH, 50, 500).mean(),
+            if t.outcomes < 100 { .None } else { thrash.mean() },
+            if t.calls < 100 { .None } else { context.mean() },
+            crowd.mean(),
+            Pain {}.part(1, t.frontier_errands, t.frontier_calls, 100, 30, 300).mean(),
+        ],
         score: .None,
         worst: .Victory,
     }
@@ -64,19 +72,16 @@ pub fn judge(r: Report) -> Verdict {
         }
     }
     // Half the average, half the worst habit: one terrible axis can't hide behind four good ones.
-    if known > 0 { v.score = .Some((sum / known + top) / 2) }
+    if known >= QUORUM { v.score = .Some((sum / known + top) / 2) }
     v
 }
 
-pub fn Verdict.pain(v: Verdict, a: Axis) -> Option<u64> {
-    match a {
-        .Victory => v.victory,
-        .Thrash => v.thrash,
-        .Context => v.context,
-        .Crowd => v.crowd,
-        .Routing => v.routing,
-    }
+/// Position in `AXES`.
+pub fn Axis.index(a: Axis) -> u64 {
+    match a { .Victory => 0, .Thrash => 1, .Context => 2, .Crowd => 3, .Routing => 4 }
 }
+
+pub fn Verdict.pain(v: Verdict, a: Axis) -> Option<u64> { v.pains[a.index()] }
 
 pub fn Verdict.grade(v: Verdict) -> Option<Grade> {
     let .Some(s) = v.score else { return .None }

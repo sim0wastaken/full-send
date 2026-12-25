@@ -1,4 +1,10 @@
 Workspace {
-    members: ["core", "cli"]
+    members: ["core", "cli", "wasm"]
     toolchain: "0.0.23"
+    // `git` reads history without a process. Its two dependencies declare C symbols; the only foreign one
+    // is Darwin's `getattrlistbulk`, and the rest are Blood's own diff exports.
+    grants: [
+        Grant { via: ["git", "diff"], allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] }
+        Grant { via: ["git", "walk"], caps: [.Env, .Fs], allow_ffi: true }
+    ]
 }

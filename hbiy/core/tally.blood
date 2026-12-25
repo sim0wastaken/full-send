@@ -1,0 +1,171 @@
+/// Counters. Merging is field-wise, commutative and associative, so scan order can't change a result.
+namespace hbiy
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Tally {
+    pub sessions: u64 = 0
+    pub threads: u64 = 0
+    pub human_prompts: u64 = 0
+    pub machine_prompts: u64 = 0
+    pub closings: u64 = 0
+    pub claims: u64 = 0
+    pub answered: u64 = 0
+    pub pushbacks: u64 = 0
+    pub chases: u64 = 0
+    pub interrupts: u64 = 0
+    pub compactions: u64 = 0
+    pub dead_ends: u64 = 0
+    pub unresolved: u64 = 0
+    pub acts: u64 = 0
+    pub outcomes: u64 = 0
+    pub fails: u64 = 0
+    pub spirals: u64 = 0
+    pub longest_spiral: u64 = 0
+    pub retries: u64 = 0
+    pub edits: u64 = 0
+    pub reverts: u64 = 0
+    pub files: u64 = 0
+    pub hot_files: u64 = 0
+    pub hottest_file: u64 = 0
+    pub calls: u64 = 0
+    pub cold_calls: u64 = 0
+    pub cold_switch: u64 = 0
+    pub cold_idle: u64 = 0
+    pub whales: u64 = 0
+    pub squeaks: u64 = 0
+    pub heavy_calls: u64 = 0
+    pub spiral_calls: u64 = 0
+    pub frontier_calls: u64 = 0
+    pub frontier_errands: u64 = 0
+    pub cheap_calls: u64 = 0
+    pub cold_tokens: u64 = 0
+    pub squeak_tokens: u64 = 0
+    pub spiral_tokens: u64 = 0
+    pub errand_tokens: u64 = 0
+    pub heavy_context: u64 = 0
+    pub heavy_uncached: u64 = 0
+    pub waste_spiral: u64 = 0
+    pub waste_cold: u64 = 0
+    pub waste_squeak: u64 = 0
+    pub waste_errand: u64 = 0
+    pub usage: Usage = Usage {}
+}
+
+pub fn Tally.merge(a: Tally, b: Tally) -> Tally {
+    Tally {
+        sessions: a.sessions + b.sessions,
+        threads: a.threads + b.threads,
+        human_prompts: a.human_prompts + b.human_prompts,
+        machine_prompts: a.machine_prompts + b.machine_prompts,
+        closings: a.closings + b.closings,
+        claims: a.claims + b.claims,
+        answered: a.answered + b.answered,
+        pushbacks: a.pushbacks + b.pushbacks,
+        chases: a.chases + b.chases,
+        interrupts: a.interrupts + b.interrupts,
+        compactions: a.compactions + b.compactions,
+        dead_ends: a.dead_ends + b.dead_ends,
+        unresolved: a.unresolved + b.unresolved,
+        acts: a.acts + b.acts,
+        outcomes: a.outcomes + b.outcomes,
+        fails: a.fails + b.fails,
+        spirals: a.spirals + b.spirals,
+        longest_spiral: std.num.max(a.longest_spiral, b.longest_spiral),
+        retries: a.retries + b.retries,
+        edits: a.edits + b.edits,
+        reverts: a.reverts + b.reverts,
+        files: a.files + b.files,
+        hot_files: a.hot_files + b.hot_files,
+        hottest_file: std.num.max(a.hottest_file, b.hottest_file),
+        calls: a.calls + b.calls,
+        cold_calls: a.cold_calls + b.cold_calls,
+        cold_switch: a.cold_switch + b.cold_switch,
+        cold_idle: a.cold_idle + b.cold_idle,
+        whales: a.whales + b.whales,
+        squeaks: a.squeaks + b.squeaks,
+        heavy_calls: a.heavy_calls + b.heavy_calls,
+        spiral_calls: a.spiral_calls + b.spiral_calls,
+        frontier_calls: a.frontier_calls + b.frontier_calls,
+        frontier_errands: a.frontier_errands + b.frontier_errands,
+        cheap_calls: a.cheap_calls + b.cheap_calls,
+        cold_tokens: a.cold_tokens.saturating_add(b.cold_tokens),
+        squeak_tokens: a.squeak_tokens.saturating_add(b.squeak_tokens),
+        spiral_tokens: a.spiral_tokens.saturating_add(b.spiral_tokens),
+        errand_tokens: a.errand_tokens.saturating_add(b.errand_tokens),
+        heavy_context: a.heavy_context.saturating_add(b.heavy_context),
+        heavy_uncached: a.heavy_uncached.saturating_add(b.heavy_uncached),
+        waste_spiral: a.waste_spiral.saturating_add(b.waste_spiral),
+        waste_cold: a.waste_cold.saturating_add(b.waste_cold),
+        waste_squeak: a.waste_squeak.saturating_add(b.waste_squeak),
+        waste_errand: a.waste_errand.saturating_add(b.waste_errand),
+        usage: a.usage.plus(b.usage),
+    }
+}
+
+/// One count per kind of tool call.
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct ByWork {
+    pub shell: u64 = 0
+    pub edit: u64 = 0
+    pub look: u64 = 0
+    pub other: u64 = 0
+}
+
+pub const WORKS: [Work; 4] = [Work.Shell, Work.Edit, Work.Look, Work.Other]
+
+pub fn ByWork.of(n: ByWork, w: Work) -> u64 {
+    match w { .Shell => n.shell, .Edit => n.edit, .Look => n.look, .Other => n.other }
+}
+
+pub fn ByWork.sum(n: ByWork) -> u64 { n.shell + n.edit + n.look + n.other }
+
+pub fn ByWork.plus(a: ByWork, b: ByWork) -> ByWork {
+    ByWork { shell: a.shell + b.shell, edit: a.edit + b.edit, look: a.look + b.look, other: a.other + b.other }
+}
+
+pub fn ByWork.one(w: Work) -> ByWork {
+    match w {
+        .Shell => ByWork { shell: 1 },
+        .Edit => ByWork { edit: 1 },
+        .Look => ByWork { look: 1 },
+        .Other => ByWork { other: 1 },
+    }
+}
+
+/// What one model family did. A reply is charged to the family that wrote the claim, and a failure to
+/// the family that made the call, even when the thread has switched models since.
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Row {
+    pub family: Family = Family.Other
+    pub calls: u64 = 0
+    pub tokens: u64 = 0
+    pub claims: u64 = 0
+    pub squeaks: u64 = 0
+    pub errands: u64 = 0
+    pub chases: u64 = 0
+    pub pushbacks: u64 = 0
+    pub answered: u64 = 0
+    pub outcomes: ByWork = ByWork {}
+    pub fails: ByWork = ByWork {}
+    /// Chased or disputed, of answered claims. Filled in when a session ends, as is `failing`.
+    pub follow_up: Rate = Rate {}
+    pub failing: Rate = Rate {}
+}
+
+pub fn Row.merge(a: Row, b: Row) -> Row {
+    Row {
+        family: a.family,
+        calls: a.calls + b.calls,
+        tokens: a.tokens.saturating_add(b.tokens),
+        claims: a.claims + b.claims,
+        squeaks: a.squeaks + b.squeaks,
+        errands: a.errands + b.errands,
+        chases: a.chases + b.chases,
+        pushbacks: a.pushbacks + b.pushbacks,
+        answered: a.answered + b.answered,
+        outcomes: a.outcomes.plus(b.outcomes),
+        fails: a.fails.plus(b.fails),
+        follow_up: a.follow_up.merge(b.follow_up),
+        failing: a.failing.merge(b.failing),
+    }
+}

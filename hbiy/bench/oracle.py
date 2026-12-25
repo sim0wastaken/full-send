@@ -1,34 +1,46 @@
 #!/usr/bin/env python3
 """Independent recount of hbiy's structural metrics in plain Python, used as a correctness oracle and
 speed baseline. Prints counts and timings only. Phrase-based metrics are left out: they would need the
-same word lists, and agreeing with yourself proves nothing."""
-import collections, datetime, glob, json, os, sys, time
+same word lists, and agreeing with yourself proves nothing.
+Usage: python3 bench/oracle.py [--claude DIR] [--codex DIR] [--skip WORD]..."""
+import argparse, collections, datetime, glob, json, os, re, time
 from concurrent.futures import ProcessPoolExecutor
 
 FRONTIER = ("fable", "opus", "astra", "neon")
+EDITORS = ("Edit", "Write", "MultiEdit")
 
 
 def ts(o):
-    return int(datetime.datetime.fromisoformat(o["timestamp"].replace("Z", "+00:00")).timestamp())
+    try:
+        return int(datetime.datetime.fromisoformat(o["timestamp"].replace("Z", "+00:00")).timestamp())
+    except (KeyError, ValueError):
+        return 0
+
+
+def flat(text):
+    return re.sub(r"[_./ \\]", "-", text.lower())
 
 
 def scan(job):
     path, codex, skip = job
     n = collections.Counter()
     beats, touches, streak, calls = collections.Counter(), set(), 0, {}
-    model, total = "", 0
+    model, total, placed, open_calls = "", 0, False, {}
 
-    def outcome(ok):
+    def outcome(key, ok):
         nonlocal streak
+        if key not in open_calls:
+            return
+        edits = open_calls.pop(key)
         n["outcomes"] += 1
         streak = 0 if ok else streak + 1
         n["fails"] += not ok
         n["spirals"] += streak == 3
         n["longest"] = max(n["longest"], streak)
-
-    def edit(o, name):
-        n["edits"] += 1
-        touches.add((name, ts(o) // 3600))
+        for name, at in edits if ok else []:
+            n["edits"] += 1
+            if at:
+                touches.add((name, at // 3600))
 
     with open(path, "rb") as f:
         for line in f:
@@ -38,61 +50,75 @@ def scan(job):
             except ValueError:
                 n["bad"] += 1
                 continue
-            kind = o.get("type")
+            kind, at = o.get("type"), ts(o)
+            p = o.get("payload") or {}
             if codex:
-                p = o.get("payload") or {}
-                if kind == "session_meta" and any(s in p.get("cwd", "").lower() for s in skip):
+                cwd = p.get("cwd") if kind in ("session_meta", "turn_context") else None
+            else:
+                cwd = o.get("cwd") if kind in ("assistant", "user") else None
+            if cwd:
+                placed = True
+                if any(s in flat(cwd) for s in skip):
                     return None
+            if codex:
                 if kind == "turn_context":
-                    model = p.get("model", "")
+                    model = p.get("model") or ""
                 if kind != "event_msg":
                     continue
                 if p["type"] == "token_count" and p.get("info"):
                     t = p["info"]["total_token_usage"]["total_tokens"]
                     if t != total:
                         total, u = t, p["info"]["last_token_usage"]
-                        calls[len(calls)] = (ts(o), model, u["input_tokens"], u["cached_input_tokens"], u["output_tokens"])
+                        calls[len(calls)] = (at, model, u["input_tokens"], u["output_tokens"])
                 elif p["type"] == "item_completed":
                     i = p["item"]
-                    if i["type"] in ("CommandExecution", "McpToolCall"):
-                        outcome(i.get("status") != "failed")
-                    elif i["type"] == "FileChange":
-                        for name in i["changes"]:
-                            edit(o, name)
-            else:
-                m = o.get("message") or {}
-                c = m.get("content")
-                if kind == "assistant" and not m["model"].startswith("<"):
-                    u = m["usage"]
-                    fed = u["input_tokens"] + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
-                    at = calls[m["id"]][0] if m["id"] in calls else ts(o)
-                    calls[m["id"]] = (at, m["model"], fed, u.get("cache_read_input_tokens", 0), u["output_tokens"])
-                    for b in c:
-                        if b["type"] == "tool_use" and b["name"] in ("Edit", "Write", "MultiEdit"):
-                            edit(o, b["input"].get("file_path", ""))
-                elif kind == "user" and not o.get("isCompactSummary") and isinstance(c, list):
-                    for b in c:
-                        if b.get("type") == "tool_result":
-                            outcome(not b.get("is_error"))
-    for at, name, fed, cached, out in calls.values():
+                    if i["type"] in ("CommandExecution", "McpToolCall", "FileChange"):
+                        names = i.get("changes") or {} if i["type"] == "FileChange" else {}
+                        open_calls[i.get("id")] = [(name, at) for name in names]
+                        outcome(i.get("id"), i.get("status") not in ("failed", "declined"))
+                continue
+            m = o.get("message") or {}
+            c = m.get("content")
+            if kind == "assistant" and not (m.get("model") or "").startswith("<"):
+                key, u = m.get("id") or f"line {n['bytes']}", m.get("usage")
+                first = calls.get(key, (at, m.get("model") or "", 0, 0))
+                if u:
+                    fed = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+                    first = (first[0], first[1], fed, u.get("output_tokens") or 0)
+                calls[key] = first
+                for b in c if isinstance(c, list) else []:
+                    if b["type"] == "tool_use":
+                        edit = b["name"] in EDITORS
+                        open_calls[b["id"]] = [(b["input"].get("file_path", ""), at)] if edit else []
+            elif kind == "user" and not o.get("isCompactSummary") and isinstance(c, list):
+                for b in c:
+                    if b.get("type") == "tool_result":
+                        outcome(b["tool_use_id"], not b.get("is_error"))
+    if skip and not placed:
+        return None
+    for at, name, fed, out in calls.values():
         n["calls"] += 1
         n["tokens"] += fed + out
-        n["cached"] += cached
         n["frontier"] += any(s in name for s in FRONTIER)
         n["squeaks"] += fed >= 150_000 and out < 200
-        beats[at // 300] += fed + out
+        if at:
+            beats[at // 300] += fed + out
     n["files"] = 1
     return n, beats, touches
 
 
 def main():
-    skip = [s.lower() for s in sys.argv[1:]]
+    args = argparse.ArgumentParser()
+    args.add_argument("--claude", default=os.path.expanduser("~/.claude/projects"))
+    args.add_argument("--codex", default=os.path.expanduser("~/.codex/sessions"))
+    args.add_argument("--skip", action="append", default=[])
+    args = args.parse_args()
+    skip = [flat(s) for s in args.skip]
     started = time.time()
     jobs = []
-    for root, codex in (("~/.claude/projects", False), ("~/.codex/sessions", True)):
-        base = os.path.expanduser(root)
-        for p in glob.glob(base + "/**/*.jsonl", recursive=True):
-            if not any(s in p[len(base):].lower() for s in skip):
+    for base, codex in ((args.claude, False), (args.codex, True)):
+        for p in glob.glob(base + "/**/*.jsonl", recursive=True, include_hidden=True):
+            if not any(s in flat(p) for s in skip):
                 jobs.append((p, codex, skip))
     jobs.sort(key=lambda j: -os.path.getsize(j[0]))
     total, agents, hours, owners = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
@@ -107,9 +133,10 @@ def main():
                 agents[slot] += 1
                 hours[slot // 12] += tokens
             owners.update(touches)
-    total["peak_agents"] = max(agents.values())
-    total["peak_hour_tokens"] = max(hours.values())
+    total["peak_agents"] = max(agents.values(), default=0)
+    total["peak_hour_tokens"] = max(hours.values(), default=0)
     total["active_days"] = len({s // 288 for s in agents})
+    total["file_hours"] = len(owners)
     total["collisions"] = sum(v > 1 for v in owners.values())
     for k in sorted(total):
         print(f"{k:18}{total[k]}")

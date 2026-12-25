@@ -9,72 +9,101 @@ const LOG: str = """
     {"timestamp":"2026-12-20T10:00:00.000Z","type":"user","message":{"content":"what's left?"}}
     """
 
-fn options() -> hbiy.cli.Options {
-    hbiy.cli.Options { days: 0, out: .None, skip: [], claude: "/claude", codex: "/codex", help: false }
+const EVER: hbiy.Window = hbiy.Window {}
+
+fn options() -> hbiy.cli.Options { hbiy.cli.Options { claude: "/claude", codex: "/codex" } }
+
+fn all(o: hbiy.cli.Options, now: u64) -> hbiy.Report needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    hbiy.cli.examine(o, hbiy.cli.recent(0, now), now)?.after
 }
+
+fn file(path: str) -> hbiy.cli.LogFile { hbiy.cli.LogFile { path: path.clone(), source: .Claude, size: 0, modified: 0 } }
 
 test "one API response split over lines is one call with its final usage" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write("/a.jsonl", std.bytes.of_str(LOG))?
-        let s = hbiy.cli.autopsy(hbiy.cli.LogFile { path: "/a.jsonl", source: .Claude, size: 0 }, 0, [])
-        assert s.tally.calls == 2 && s.tally.usage.output == 10 && s.tally.usage.fresh == 30
-        assert s.tally.frontier_errands == 1 && s.tally.acts == 2
-        assert s.tally.claims == 1 && s.tally.answered == 1 && s.tally.chases == 1
-        assert s.lines == 5 && s.bad == 0 && s.bytes == LOG.len()
+        let s = hbiy.cli.autopsy(file("/a.jsonl"), EVER, [], std.u64.MAX)
+        let t = s.after.tally
+        assert t.calls == 2 && t.usage.output == 10 && t.usage.fresh == 30
+        assert t.frontier_errands == 1 && t.acts == 2
+        assert t.claims == 1 && t.answered == 1 && t.chases == 1
+        assert s.lines == 5 && s.used == 5 && s.bad == 0 && s.bytes == LOG.len()
     }
 }
 
-test "chunk size and a missing last newline never change the result" {
+test "chunk size, a missing last newline and long lines never change the result" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.write("/a.jsonl", std.bytes.of_str(LOG))?
-        std.sys.Fs.write("/b.jsonl", std.bytes.of_str(LOG.trim()))?
-        let whole = hbiy.cli.autopsy(hbiy.cli.LogFile { path: "/a.jsonl", source: .Claude, size: 0 }, 0, [])
+        let long = "{\"type\":\"user\",\"message\":{\"content\":\"${"x".repeat(1_000)}\"}}\n"
+        let log = "$LOG\n$long$LOG"
+        std.sys.Fs.write("/a.jsonl", std.bytes.of_str(log))?
+        std.sys.Fs.write("/b.jsonl", std.bytes.of_str(log.trim()))?
+        let whole = hbiy.cli.autopsy(file("/a.jsonl"), EVER, [], std.u64.MAX, 64, 700)
+        assert whole.lines == 11 && whole.bad == 1
         for chunk in 1..200 {
             for path in ["/a.jsonl", "/b.jsonl"] {
-                let s = hbiy.cli.autopsy(hbiy.cli.LogFile { path: path.clone(), source: .Claude, size: 0 }, 0, [], chunk)
-                assert s.tally == whole.tally && s.lines == whole.lines && s.bad == 0
+                let s = hbiy.cli.autopsy(file(path), EVER, [], std.u64.MAX, chunk, 700)
+                assert s.after.tally == whole.after.tally && s.lines == whole.lines && s.bad == 1
             }
         }
     }
 }
 
-test "events before the window are ignored" {
+test "events outside the window are ignored" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write("/a.jsonl", std.bytes.of_str(LOG))?
-        let since = hbiy.epoch_seconds("2026-12-10T00:00:00Z")
-        let s = hbiy.cli.autopsy(hbiy.cli.LogFile { path: "/a.jsonl", source: .Claude, size: 0 }, since, [])
-        assert s.tally.calls == 0 && s.tally.human_prompts == 1 && s.tally.answered == 0
+        let split = hbiy.epoch_seconds("2026-12-10T00:00:00Z")
+        let late = hbiy.cli.autopsy(file("/a.jsonl"), hbiy.Window { from: split, split }, [], std.u64.MAX).after.tally
+        assert late.calls == 0 && late.human_prompts == 1 && late.answered == 0
+        let both = hbiy.cli.autopsy(file("/a.jsonl"), hbiy.Window { split }, [], std.u64.MAX)
+        assert both.before.tally.calls == 2 && both.before.tally.chases == 1 && both.after.tally.human_prompts == 1
     }
 }
 
-test "skip words drop a Claude project by folder and a Codex session by working directory" {
+test "skip words drop a project by folder, by root or by working directory" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
-        std.sys.Fs.make_dir_all("/claude/-work-Acme")?
-        std.sys.Fs.make_dir_all("/claude/-work-mine")?
-        std.sys.Fs.make_dir_all("/codex/2026")?
+        let mine = LOG.replace("{\"timestamp\"", "{\"cwd\":\"/work/mine\",\"timestamp\"")
+        for d in ["/claude/-work-Acme", "/claude/-work-mine", "/claude/-elsewhere", "/codex/2026"] { std.sys.Fs.make_dir_all(d)? }
         std.sys.Fs.write("/claude/-work-Acme/a.jsonl", std.bytes.of_str(LOG))?
-        std.sys.Fs.write("/claude/-work-mine/a.jsonl", std.bytes.of_str(LOG))?
+        std.sys.Fs.write("/claude/-work-mine/a.jsonl", std.bytes.of_str(mine))?
+        std.sys.Fs.write("/claude/-elsewhere/a.jsonl", std.bytes.of_str(mine.replace("/work/mine", "/work/ac_me")))?
+        std.sys.Fs.write("/claude/-elsewhere/b.jsonl", std.bytes.of_str(LOG))?
         std.sys.Fs.write("/codex/2026/r.jsonl", b"{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/work/ACME/api\"}}\n")?
-        let all = hbiy.cli.examine(options(), 0)?
-        assert all.coverage.files == 3 && all.coverage.skipped == 0 && all.tally.calls == 4
-        let some = hbiy.cli.examine(hbiy.cli.Options { skip: ["acme"], ..options() }, 0)?
-        assert some.coverage.files == 1 && some.coverage.skipped == 2 && some.tally.calls == 2
+        let everything = all(options(), 0)?
+        assert everything.coverage.files == 5 && everything.coverage.skipped == 0 && everything.tally.calls == 8
+        let some = all(hbiy.cli.Options { skip: ["acme", "ac-me"], ..options() }, 0)?
+        assert some.coverage.files == 1 && some.coverage.skipped == 3 && some.coverage.unplaced == 1 && some.tally.calls == 2
+        let rooted = all(hbiy.cli.Options { skip: ["acme"], claude: "/claude/-work-Acme", codex: "/none", ..options() }, 0)?
+        assert rooted.coverage.files == 0 && rooted.coverage.skipped == 1
     }
 }
 
 test "no logs is a report, not a crash" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
-        let r = hbiy.cli.examine(options(), 0)?
+        let r = all(options(), 0)?
         assert r.coverage.files == 0 && hbiy.judge(r).score is .None
         assert hbiy.terminal(r, false).contains("Not enough crimes yet")
-        assert !hbiy.cli.png(hbiy.card(r))?.is_empty()
+        assert !hbiy.cli.png(hbiy.card(r).rects)?.is_empty()
+        assert !hbiy.cli.png(hbiy.delta_card(hbiy.Findings { before: r, after: r }).rects)?.is_empty()
     }
 }
 
 test "flags" {
-    let o = hbiy.cli.parse_options(["--days", "14", "--skip", "Acme", "--out", "x"], "/h")?
-    assert o.days == 14 && o.skip == ["acme"] && o.out == .Some("x") && o.codex == "/h/.codex/sessions"
-    assert (try hbiy.cli.parse_options(["--days", "0"], "/h")).is_err()
+    let o = hbiy.cli.parse_options(["--days", "14", "--skip", "Ac_me", "--out", "x", "--models"], "/h")?
+    assert o.days == 14 && o.skip == ["ac-me"] && o.out == .Some("x") && o.models && o.codex == "/h/.codex/sessions"
+    assert hbiy.cli.parse_options(["--compare", "14"], "/h")?.compare is .Days { days: 14 }
+    assert hbiy.cli.parse_options(["--compare", "2026-12-10"], "/h")?.compare is .Date { at: 1_796_860_800 }
+    for bad in [["--days", "0"], ["--compare", "soon"], ["--skip", ""], ["--skip", "/"], ["--compare", "2026-02-30"]] {
+        assert (try hbiy.cli.parse_options([bad[0].clone(), bad[1].clone()], "/h")).is_err()
+    }
     assert (try hbiy.cli.parse_options(["--days"], "/h")).is_err()
     assert (try hbiy.cli.parse_options(["--upload"], "/h")).is_err()
+}
+
+test "a comparison covers equal whole days on both sides" {
+    let day = hbiy.cli.DAY
+    let f = hbiy.cli.around(100 * day, 0, 103 * day + 5) ?? hbiy.cli.Frame { window: hbiy.Window {}, days: 0 }
+    assert f.days == 3 && f.window == hbiy.Window { from: 97 * day, split: 100 * day, to: 103 * day }
+    let capped = hbiy.cli.around(100 * day, 0, 190 * day) ?? hbiy.cli.Frame { window: hbiy.Window {}, days: 0 }
+    assert capped.days == 14 && capped.window.to == 114 * day
+    assert hbiy.cli.around(100 * day, 0, 100 * day + 50) is .None
 }

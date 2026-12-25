@@ -1,4 +1,4 @@
-/// The only value a renderer accepts. It is `Copy`, so it can't hold text, and it has no fingerprint.
+/// The only value a renderer accepts. It is `Copy`, so it can't hold text, and no field is a fingerprint.
 namespace hbiy
 
 @derive(Copy, Eq, Show)
@@ -6,8 +6,14 @@ pub struct Coverage {
     pub files: u64 = 0
     pub bytes: u64 = 0
     pub lines: u64 = 0
+    /// Lines that held a message, a tool result or token usage. The rest is harness bookkeeping.
+    pub used_lines: u64 = 0
     pub bad_lines: u64 = 0
+    /// Files with lines but nothing recognisable, the first sign that a log format changed.
+    pub mute: u64 = 0
     pub skipped: u64 = 0
+    /// Dropped because skip words were given and the file never says which project it belongs to.
+    pub unplaced: u64 = 0
     pub unreadable: u64 = 0
     pub elapsed_ms: u64 = 0
     pub workers: u64 = 0
@@ -19,12 +25,23 @@ pub struct Crowd {
     pub peak_agents: u64 = 0
     pub peak_hour_tokens: u64 = 0
     pub active_days: u64 = 0
-    pub shared_files: u64 = 0
+    /// Distinct pairs of a file and an hour in which it was changed.
+    pub file_hours: u64 = 0
+    /// File-hours with two or more agents.
     pub collisions: u64 = 0
 }
 
+/// `days` is the length of the window, 0 for everything. `rates` follows `AXES` and `rows` follows
+/// `FAMILIES`.
 @derive(Copy, Eq, Show)
-pub struct Report { pub coverage: Coverage, pub tally: Tally, pub crowd: Crowd }
+pub struct Report {
+    pub coverage: Coverage
+    pub days: u64
+    pub tally: Tally
+    pub crowd: Crowd
+    pub rates: [Rate; 5]
+    pub rows: [Row; 16]
+}
 
 /// `beats` and `touches` come from every agent and may be in any order; both are sorted here.
 pub fn crowd_of(mut beats: Vec<Beat>, mut touches: Vec<Touch>) -> Crowd {
@@ -40,7 +57,7 @@ pub fn crowd_of(mut beats: Vec<Beat>, mut touches: Vec<Touch>) -> Crowd {
         if new_slot || beats[i - 1].agent != b.agent { agents += 1 }
         r.peak_agents = std.num.max(r.peak_agents, agents)
         if first || beats[i - 1].slot * SLOT / HOUR != b.slot * SLOT / HOUR { hour_tokens = 0 }
-        hour_tokens += b.tokens
+        hour_tokens = hour_tokens.saturating_add(b.tokens)
         r.peak_hour_tokens = std.num.max(r.peak_hour_tokens, hour_tokens)
         if first || beats[i - 1].slot * SLOT / 86_400 != b.slot * SLOT / 86_400 { r.active_days += 1 }
     }
@@ -52,7 +69,7 @@ pub fn crowd_of(mut beats: Vec<Beat>, mut touches: Vec<Touch>) -> Crowd {
         let t = touches[i]
         let same = i > 0 && touches[i - 1].file == t.file && touches[i - 1].hour == t.hour
         if !same {
-            r.shared_files += 1
+            r.file_hours += 1
             agents_here = 1
         } else if touches[i - 1].agent != t.agent {
             agents_here += 1
@@ -63,12 +80,27 @@ pub fn crowd_of(mut beats: Vec<Beat>, mut touches: Vec<Touch>) -> Crowd {
 }
 
 /// Parts per thousand, 0 when there is nothing to divide by.
-pub fn permille(part: u64, whole: u64) -> u64 { if whole == 0 { 0 } else { part * 1_000 / whole } }
+pub fn permille(part: u64, whole: u64) -> u64 {
+    if whole == 0 { return 0 }
+    if part > std.u64.MAX / 1_000 { return part / std.num.max(whole / 1_000, 1) }
+    part * 1_000 / whole
+}
 
-/// "12.3%"
-pub fn percent(part: u64, whole: u64) -> str {
-    let p = permille(part, whole)
-    "${p / 10}.${p % 10}%"
+/// 0.257 as "25.7%"
+pub fn pct(share: f64) -> str {
+    let tenths = (share * 1000.0).round().to_u64()
+    "${tenths / 10}.${tenths % 10}%"
+}
+
+pub fn percent(part: u64, whole: u64) -> str { if whole == 0 { "0.0%" } else { pct(part.to_f64() / whole.to_f64()) } }
+
+/// "17-36%"
+pub fn Interval.text(i: Interval) -> str { "${(i.low * 100.0).round().to_u64()}-${(i.high * 100.0).round().to_u64()}%" }
+
+/// "1 agent", "18.0k agents"
+pub fn count(n: u64, one: str, many: str = "") -> str {
+    if n == 1 { return "1 $one" }
+    if many.is_empty() { "${short(n)} ${one}s" } else { "${short(n)} $many" }
 }
 
 /// "27.1B", "4.2M", "18.0k" or the plain number below ten thousand.
