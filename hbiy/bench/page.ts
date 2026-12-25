@@ -1,0 +1,62 @@
+/**
+ * Opens the built page from disk with the network off, feeds it a fleet and requires the native
+ * binary's rules and card. Playwright comes from wherever PLAYWRIGHT points.
+ * Usage: PLAYWRIGHT=.../playwright-core/index.mjs node bench/page.ts PAGE ./hbiy FLEET_DIR BROWSER...
+ */
+import { strict as assert } from 'node:assert'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const [page, native, fleet, ...browsers] = process.argv.slice(2)
+if (!page || !native || !fleet || browsers.length === 0) throw new Error('usage: node bench/page.ts PAGE ./hbiy FLEET_DIR BROWSER...')
+const playwright = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT ?? '')).href)
+const out = mkdtempSync(join(tmpdir(), 'hbiy-page-'))
+try {
+  execFileSync(native, ['--claude', join(fleet, 'claude'), '--codex', join(fleet, 'codex'), '--out', out])
+  const rules = readFileSync(join(out, 'hbiy-fixes.md'), 'utf8')
+  const card = readFileSync(join(out, 'hbiy-card.svg'), 'utf8').match(/<desc>(.*)<\/desc>/)?.[1]?.replaceAll('&quot;', '"')
+
+  await Promise.all(browsers.map(async (name) => {
+    const [kind, channel] = name.split(':')
+    const browser = await playwright[kind ?? ''].launch({ channel })
+    try {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true })
+      const tab = await context.newPage()
+      const problems: string[] = []
+      const requests: string[] = []
+      tab.on('pageerror', (e: Error) => problems.push(e.message))
+      tab.on('request', (r: { url(): string }) => /^(blob|data):/.test(r.url()) || requests.push(r.url()))
+      await tab.goto(pathToFileURL(resolve(page)).href)
+      await context.setOffline(true)
+      for (const agent of ['codex', 'claude']) await tab.setInputFiles(`#pick-${agent}`, resolve(fleet, agent))
+      await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
+      const download = tab.waitForEvent('download')
+      await tab.click('#save-rules')
+      assert.equal(readFileSync(await (await download).path(), 'utf8'), rules, `${name}: rules differ from the native binary`)
+      assert.equal(await tab.getAttribute('#card', 'alt'), card, `${name}: card differs from the native binary`)
+      assert.equal(await tab.locator('#rules article').count(), rules.match(/^```md$/gm)?.length, `${name}: a rule is missing`)
+      assert.ok(await tab.evaluate('document.documentElement.scrollWidth <= innerWidth'), `${name}: the page is wider than a phone`)
+      await tab.fill('#since', new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10))
+      await tab.locator('#since').blur()
+      await tab.waitForSelector('body[data-state="compared"]', { timeout: 30_000 })
+      await tab.fill('#skip', '--')
+      await tab.locator('#skip').blur()
+      await tab.waitForSelector('body[data-state="idle"]', { timeout: 30_000 })
+      await tab.fill('#skip', 'shop')
+      await tab.fill('#since', '')
+      await tab.locator('#skip').blur()
+      await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
+      assert.match(await tab.textContent('#report'), / 0 agents/, `${name}: a skipped project was read`)
+      assert.deepEqual(problems, [], `${name}: the page threw`)
+      assert.equal(requests.length, 1, `${name}: the page made a request: ${requests}`)
+      console.log(`${name} ${browser.version()}: same rules and card as the native binary, offline, no requests`)
+    } finally {
+      await browser.close()
+    }
+  }))
+} finally {
+  rmSync(out, { recursive: true })
+}

@@ -7,6 +7,7 @@ import argparse, collections, contextlib, datetime, json, os, re, subprocess, ti
 from concurrent.futures import ProcessPoolExecutor
 
 FRONTIER = ("fable", "opus", "astra", "neon")
+SMALLER = ("mini", "nano", "sol", "luna", "codex")
 EDITORS = ("Edit", "Write", "MultiEdit")
 
 
@@ -103,7 +104,7 @@ def scan(job):
     for at, name, fed, out in calls.values():
         n["calls"] += 1
         n["tokens"] += fed + out
-        n["frontier"] += any(s in name for s in FRONTIER) or bool(re.fullmatch(r"gpt-[\d.]+", name))
+        n["frontier"] += any(s in name for s in FRONTIER) or (name.startswith("gpt-") and not any(s in name for s in SMALLER))
         n["squeaks"] += fed >= 150_000 and out < 200
         if at:
             beats[at // 300] += fed + out

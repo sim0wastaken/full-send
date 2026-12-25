@@ -1,0 +1,262 @@
+import { Engine, type Frame, type Log, Refused } from './engine.ts'
+
+const COPY = {
+  none: 'No logs in there. Look for a folder full of .jsonl files.',
+  reading: (done: string, all: string) => `Reading ${done} of ${all}`,
+  read: (files: string, seconds: string) => `Read ${files} logs in ${seconds} s. Nothing left this tab.`,
+  missed: (n: number) => ` ${n} changed while I was reading or didn't fit in memory, so they're not in here.`,
+  badSkip: 'A skip word needs at least one letter or digit.',
+  tooSoon: 'Pick a day at least a day ago.',
+  copied: 'Copied',
+  cantCopy: "Your browser won't let me copy. Save it instead.",
+}
+
+type Job = { file: File; path: string } & Log
+type Ask = { log: File | ArrayBuffer; size: number; path: string; about: Log; frame: Frame; words: string }
+type Answer = { slice: Uint8Array<ArrayBuffer> } | { missed: true } | { refused: true }
+
+const BIG = 64 * 1024 * 1024
+const utf8 = new TextEncoder()
+
+async function answer(engine: Engine, { log, size, path, about, frame, words }: Ask): Promise<Answer> {
+  const skip = utf8.encode(words)
+  try {
+    const skipped = engine.skip(skip, utf8.encode(path))
+    if (skipped) return { slice: skipped }
+    const slice = await engine.probe(about, frame, skip, size, async (into) => {
+      const reader = new Response(log).body?.getReader()
+      for (let at = 0; reader; ) {
+        const { done, value } = await reader.read()
+        if (done) return
+        into(at).set(value)
+        at += value.length
+      }
+    })
+    return { slice }
+  } catch (e) {
+    if (e instanceof Refused) return { refused: true }
+    return { missed: true }
+  }
+}
+
+function worker(): void {
+  let engine: Engine | undefined
+  let module: WebAssembly.Module
+  self.onmessage = async (e: MessageEvent<WebAssembly.Module | Ask>) => {
+    if (e.data instanceof WebAssembly.Module) {
+      module = e.data
+      return
+    }
+    engine ??= new Engine(module)
+    const a = await answer(engine, e.data)
+    // A trap can leave the module's memory in any state, so the next log gets a new one.
+    if ('missed' in a) engine = undefined
+    self.postMessage(a)
+  }
+}
+
+const bytes = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.ceil(n / 1e6)} MB`)
+
+function page(source: string): void {
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+  const status = $('status')
+  const skip = $<HTMLInputElement>('skip')
+  const since = $<HTMLInputElement>('since')
+  const card = $<HTMLImageElement>('card')
+  const jobs = new Map<string, Job>()
+  const others = new Set<string>()
+  const script = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+  let crew: Worker[] = []
+  let picture = new Blob()
+  let rules = ''
+  let name = 'hbiy-card'
+
+  const module = (async () => {
+    const packed = Uint8Array.from(atob($('engine').textContent), (c) => c.charCodeAt(0))
+    const wasm = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return WebAssembly.compile(await new Response(wasm).arrayBuffer())
+  })()
+
+  function add(files: { file: File; path: string }[]): void {
+    for (const { file, path } of files) {
+      const packed = file.name.endsWith('.jsonl.zst')
+      const key = `${file.name} ${file.size} ${file.lastModified}`
+      if (!packed && !file.name.endsWith('.jsonl')) others.add(`${path} ${key}`)
+      else jobs.set(key, { file, path, packed, codex: file.name.startsWith('rollout-'), modified: Math.floor(file.lastModified / 1000) })
+    }
+    if (jobs.size === 0) status.textContent = COPY.none
+    else void judge()
+  }
+
+  async function judge(): Promise<void> {
+    for (const w of crew) w.terminate()
+    const started = performance.now()
+    const split = since.value ? Date.parse(since.value) / 1000 : 0
+    const frame: Frame = { days: 0, split, now: Math.floor(Date.now() / 1000) }
+    const words = skip.value.split(',').join('\n')
+    const wasm = await module
+    const all = [...jobs.values()].sort((a, b) => b.file.size - a.file.size)
+    const size = all.reduce((n, j) => n + j.file.size, 0)
+    // One worker takes the giants in turn, so memory holds one of them at a time.
+    const giants = all.filter((j) => j.file.size >= BIG)
+    const queue = all.filter((j) => j.file.size < BIG)
+    const slices: Uint8Array<ArrayBuffer>[] = []
+    let done = 0
+    let missed = 0
+    document.body.dataset.state = 'reading'
+
+    const mine: Worker[] = Array.from({ length: Math.min(navigator.hardwareConcurrency || 4, 8) }, () => new Worker(script))
+    crew = mine
+    const finished = await new Promise<boolean>((resolve) => {
+      let busy = mine.length
+      for (const [i, w] of mine.entries()) {
+        let job: Job | undefined
+        const next = async () => {
+          job = (i === 0 ? giants.shift() : undefined) ?? queue.shift()
+          if (!job) {
+            if (--busy === 0) resolve(true)
+            return
+          }
+          const { file, path, codex, packed, modified } = job
+          try {
+            // Safari won't let a worker open files for a page that was itself opened from disk.
+            const log = location.protocol === 'file:' ? await file.arrayBuffer() : file
+            const ask: Ask = { log, size: file.size, path, about: { codex, packed, modified }, frame, words }
+            w.postMessage(ask, log instanceof ArrayBuffer ? [log] : [])
+          } catch {
+            settle({ missed: true })
+          }
+        }
+        const settle = (a: Answer) => {
+          if ('refused' in a) return resolve(false)
+          if ('slice' in a) slices.push(a.slice)
+          else missed++
+          done += job?.file.size ?? 0
+          status.textContent = COPY.reading(bytes(done), bytes(size))
+          void next()
+        }
+        w.onmessage = ({ data }: MessageEvent<Answer>) => settle(data)
+        w.onerror = () => settle({ missed: true })
+        w.postMessage(wasm)
+        void next()
+      }
+    })
+    if (crew !== mine) return
+    for (const w of mine) w.terminate()
+    if (!finished) {
+      document.body.dataset.state = 'idle'
+      status.textContent = split ? COPY.tooSoon : COPY.badSkip
+      return
+    }
+    const ms = Math.round(performance.now() - started)
+    await show(new Engine(wasm).report(slices, frame, ms, others.size), split > 0)
+    status.textContent = COPY.read(slices.length.toLocaleString('en'), (ms / 1000).toFixed(1)) + (missed ? COPY.missed(missed) : '')
+  }
+
+  async function show(r: { card: string; text: string; fixes: string }, comparing: boolean): Promise<void> {
+    picture = await paint(r.card)
+    URL.revokeObjectURL(card.src)
+    card.src = URL.createObjectURL(picture)
+    card.alt = new DOMParser().parseFromString(r.card, 'image/svg+xml').querySelector('desc')?.textContent ?? ''
+    name = comparing ? 'hbiy-delta' : 'hbiy-card'
+    $('report').textContent = r.text.trim()
+    if (!comparing) {
+      rules = r.fixes
+      $('rules').replaceChildren(...[...rules.matchAll(/^## (.+)\n\n((?:> .+\n)+)\n```md\n([^]+?)```\n\n(.+)/gm)].map(rule))
+    }
+    document.body.dataset.state = comparing ? 'compared' : 'judged'
+    $('verdict').focus()
+  }
+
+  function rule([, title = '', evidence = '', text = '', target = '']: RegExpMatchArray): Node {
+    const row = $<HTMLTemplateElement>('rule').content.cloneNode(true) as DocumentFragment
+    const fill = (tag: string, words: string) => {
+      const e = row.querySelector(tag)
+      if (e) e.textContent = words
+    }
+    fill('h3', title)
+    fill('.evidence', evidence.replace(/^> /gm, '').trim())
+    fill('pre', text.trim())
+    fill('.target', target)
+    const button = row.querySelector('button')
+    if (button) onCopy(button, () => plain(text))
+    return row
+  }
+
+  async function paint(svg: string): Promise<Blob> {
+    const image = new Image()
+    image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    canvas.getContext('2d')?.drawImage(image, 0, 0)
+    return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png'))
+  }
+
+  function save(blob: Blob, as: string): void {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = as
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  }
+
+  function onCopy(b: HTMLElement, item: () => ClipboardItem): void {
+    const label = b.textContent
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.write([item()])
+        b.textContent = COPY.copied
+      } catch {
+        b.textContent = COPY.cantCopy
+      }
+      setTimeout(() => (b.textContent = label), 2_000)
+    })
+  }
+
+  const plain = (text: string) => new ClipboardItem({ 'text/plain': text })
+  onCopy($('copy-card'), () => new ClipboardItem({ 'image/png': picture }))
+  onCopy($('copy-claude'), () => plain('~/.claude/projects'))
+  onCopy($('copy-codex'), () => plain('~/.codex/sessions'))
+  $('save-card').addEventListener('click', () => save(picture, `${name}.png`))
+  $('save-rules').addEventListener('click', () => save(new Blob([rules], { type: 'text/markdown' }), 'hbiy-fixes.md'))
+
+  for (const id of ['pick-claude', 'pick-codex']) {
+    const input = $<HTMLInputElement>(id)
+    input.addEventListener('change', () => {
+      add([...(input.files ?? [])].map((file) => ({ file, path: file.webkitRelativePath })))
+      input.value = ''
+    })
+  }
+  const again = () => void (jobs.size > 0 && judge())
+  skip.addEventListener('change', again)
+  since.addEventListener('change', again)
+  since.max = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+
+  document.addEventListener('dragover', (e) => e.preventDefault())
+  document.addEventListener('drop', async (e) => {
+    e.preventDefault()
+    const entries = [...(e.dataTransfer?.items ?? [])].map((i) => i.webkitGetAsEntry())
+    add((await Promise.all(entries.map((x) => (x ? walk(x) : [])))).flat())
+  })
+}
+
+async function walk(entry: FileSystemEntry): Promise<{ file: File; path: string }[]> {
+  if (entry.isFile) {
+    const file = await new Promise<File | null>((resolve) => (entry as FileSystemFileEntry).file(resolve, () => resolve(null)))
+    return file ? [{ file, path: entry.fullPath }] : []
+  }
+  const reader = (entry as FileSystemDirectoryEntry).createReader()
+  const children: FileSystemEntry[] = []
+  // A directory comes in batches, and an empty one marks the end.
+  for (;;) {
+    const batch = await new Promise<FileSystemEntry[]>((resolve) => reader.readEntries(resolve, () => resolve([])))
+    if (batch.length === 0) break
+    children.push(...batch)
+  }
+  return (await Promise.all(children.map(walk))).flat()
+}
+
+if (typeof document === 'undefined') worker()
+else page(document.currentScript?.textContent ?? '')
