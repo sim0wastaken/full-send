@@ -28,7 +28,7 @@ try {
       const problems: string[] = []
       const requests: string[] = []
       tab.on('pageerror', (e: Error) => problems.push(e.message))
-      tab.on('request', (r: { url(): string }) => /^(blob|data):/.test(r.url()) || requests.push(r.url()))
+      tab.on('request', (r: { url(): string }) => /^(blob|data|file):/.test(r.url()) || requests.push(r.url()))
       await tab.goto(pathToFileURL(resolve(page)).href)
       await context.setOffline(true)
       for (const agent of ['codex', 'claude']) await tab.setInputFiles(`#pick-${agent}`, resolve(fleet, agent))
@@ -51,7 +51,7 @@ try {
       await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
       assert.match(await tab.textContent('#report'), / 0 agents/, `${name}: a skipped project was read`)
       assert.deepEqual(problems, [], `${name}: the page threw`)
-      assert.equal(requests.length, 1, `${name}: the page made a request: ${requests}`)
+      assert.deepEqual(requests, [], `${name}: the page made a request`)
       console.log(`${name} ${browser.version()}: same rules and card as the native binary, offline, no requests`)
     } finally {
       await browser.close()

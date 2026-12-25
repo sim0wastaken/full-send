@@ -118,7 +118,7 @@ pub const WORTH_FIXING: u64 = 15
 
 pub fn fixes(r: Report) -> str {
     let v = judge(r)
-    let out = "# Fix your fleet\n\nWorst habit first. Paste one block into `AGENTS.md` or `CLAUDE.md`, commit it, and check it before you add the next. Every number comes from your own logs.\n"
+    let out = "# Fix your fleet\n\nWorst habit first. Paste one block into `AGENTS.md` or `CLAUDE.md`, commit it, and test it before adding another. Every number below comes from your own logs.\n"
     let any = false
     for a in ranked(v) {
         let pain = v.pain(a) ?? 0
@@ -130,7 +130,7 @@ pub fn fixes(r: Report) -> str {
         for rule in a.rules() { out.push("- $rule\n") }
         out.push("```\n\n${a.target(r)}\n")
     }
-    if !any { out.push("\nNothing crossed the line. Leave your config alone.\n") }
-    out.push("\n## Check that it worked\n\nRun this in the repo where you committed the rule, two weeks later:\n\n```sh\nhbiy --since-rules .\n```\n\nIt compares equal stretches before and after the commit. If the number didn't move, delete the rule. It's only costing you context.\n")
+    if !any { out.push("\nNothing crossed the threshold. Leave your rules alone.\n") }
+    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Day you changed your rules\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the number did not move, delete the rule. Dead rules only add context tax.\n")
     out
 }
