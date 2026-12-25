@@ -9,8 +9,8 @@ pub fn examine(o: Options, f: hbiy.Frame, now: u64) -> hbiy.Findings needs { std
     let started = std.perf.now_ns()
     let files: Vec<LogFile> = []
     let cover = hbiy.Coverage { workers: std.tasks.Tasks.width() }
-    discover(o.claude, .Claude, f.window.from, o.skip, mut files, mut cover)?
-    discover(o.codex, .Codex, f.window.from, o.skip, mut files, mut cover)?
+    for root in o.claude { discover(root, .Claude, o.skip, mut files, mut cover)? }
+    for root in o.codex { discover(root, .Codex, o.skip, mut files, mut cover)? }
     // Largest first, so no worker ends on a giant.
     files.sort_by { a, b => b.size.cmp(a.size) }
     let slices = std.tasks.par_map_dynamic(files, 1) { file => autopsy(file, f.window, o.skip, now) }

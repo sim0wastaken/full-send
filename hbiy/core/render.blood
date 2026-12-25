@@ -75,6 +75,13 @@ pub fn terminal(r: Report, color: bool) -> str {
         }
     }
     out.push("\n  ${c.dim}Read ${count(g.files, "file")} and ${short(g.lines)} lines: ${short(g.used_lines)} held messages, tool results or usage, the rest is bookkeeping.${c.off}\n")
+    out.push(gaps(g, c))
+    out
+}
+
+/// What this report didn't read, and why. Empty when nothing is missing.
+priv fn gaps(g: Coverage, c: Paint) -> str {
+    let out = ""
     if g.others > 0 { out.push("  ${c.dim}${count(g.others, "other file")} in those folders ${if g.others == 1 { "isn't a log" } else { "aren't logs" }} I know, so I didn't open ${if g.others == 1 { "it" } else { "them" }}.${c.off}\n") }
     if g.bad_lines + g.unreadable + g.skipped + g.unplaced + g.mute > 0 {
         out.push("  ${c.dim}Left out: ${count(g.bad_lines, "malformed line")}, ${count(g.skipped, "file")} you skipped, ${short(g.unplaced)} with no project to check against your skip words.${c.off}\n")
@@ -100,9 +107,7 @@ pub fn diff(f: Findings, color: bool) -> str {
     let n = f.after.tally
     out.push("\n  ${c.dim}Answered claims: ${short(b.answered)} of ${short(b.claims)} before, ${short(n.answered)} of ${short(n.claims)} after. Calls: ${short(b.calls)} before, ${short(n.calls)} after.${c.off}\n")
     let g = f.after.coverage
-    if g.skipped + g.unplaced + g.unreadable + g.bad_lines > 0 {
-        out.push("  ${c.dim}Left out: ${count(g.skipped, "file")} you skipped, ${short(g.unplaced)} with no project to check, ${short(g.unreadable)} not readable to the end, ${count(g.bad_lines, "malformed line")}.${c.off}\n")
-    }
+    out.push(gaps(g, c))
     out.push("  ${c.dim}A change is only named when its 95% interval, widened for sessions that behave alike, excludes zero.${c.off}\n")
     out.push("  ${c.dim}This shows what changed after the date. Models, tasks and your mood changed too.${c.off}\n")
     out
@@ -131,6 +136,6 @@ pub fn fixes(r: Report) -> str {
         out.push("```\n\n${a.target(r)}\n")
     }
     if !any { out.push("\nNothing crossed the threshold. Leave your rules alone.\n") }
-    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Day you changed your rules\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the number did not move, delete the rule. Dead rules only add context tax.\n")
+    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Rule change date\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the number did not move, delete the rule. Dead rules only add context tax.\n")
     out
 }

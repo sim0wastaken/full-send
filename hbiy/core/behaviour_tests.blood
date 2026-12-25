@@ -164,11 +164,14 @@ test "a project named late, or on a line that is otherwise unreadable, still dro
     let skip: Vec<str> = [hbiy.skip_word("acme") ?? ""]
     let mine = says("x").replace("{\"timestamp", "{\"cwd\":\"/w/mine\",\"timestamp")
     let progress = "{\"type\":\"progress\",\"cwd\":\"/w/acme\"}"
-    assert hbiy.probe(.Claude, skip, hbiy.Window {}, "$mine\n$progress", false).skipped
+    for line in [progress, "{\"timestamp\":null,\"cwd\":\"/w/acme\"}", "{\"timestamp\":\"2026-12-01T10:00:00Z\",\"cwd\":\"/w/acme"] {
+        assert hbiy.probe(.Claude, skip, hbiy.Window {}, "$mine\n$line", false).skipped
+    }
     let meta = "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/mine\"}}"
     let broken = "{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/w/acme\",\"model\":7}}"
     let elsewhere = item("\"type\":\"CommandExecution\",\"id\":\"1\",\"command\":[\"ls\"],\"cwd\":\"/w/acme\",\"status\":\"completed\"")
-    for line in [broken, elsewhere] {
+    let ended = "{$T,\"type\":\"event_msg\",\"payload\":{\"type\":\"exec_command_end\",\"cwd\":\"/w/acme\"}}"
+    for line in [broken, elsewhere, ended] {
         let s = hbiy.probe(.Codex, skip, hbiy.Window {}, "$meta\n$line\n${tokens(5, 5, 0)}", false)
         assert s.skipped && s.after.tally == hbiy.Tally {}
     }

@@ -13,8 +13,9 @@ pub const USAGE: str = """
       hbiy --since-rules DIR   the same, around the last commit to AGENTS.md or CLAUDE.md in that repo
       hbiy --out DIR           also write the card (PNG and SVG) and hbiy-fixes.md
       hbiy --skip WORD         ignore projects whose folder contains WORD (repeatable)
-      hbiy --claude DIR        read Claude Code logs from DIR
-      hbiy --codex DIR         read Codex logs from DIR
+      hbiy --claude DIR        read Claude Code logs from DIR, not ~/.claude/projects (repeatable)
+      hbiy --codex DIR         read Codex logs from DIR, not ~/.codex/sessions and
+                               ~/.codex/archived_sessions (repeatable)
 
     With --compare or --since-rules, --days sets the longest stretch. Read-only and offline. Output has
     counts and canned sentences, never your text.
@@ -27,8 +28,8 @@ pub struct Options {
     pub days: u64 = 0
     pub out: Option<str> = .None
     pub skip: Vec<str> = []
-    pub claude: str
-    pub codex: str
+    pub claude: Vec<str> = []
+    pub codex: Vec<str> = []
     pub compare: Compare = Compare.No
     pub models: bool = false
     pub help: bool = false
@@ -46,7 +47,7 @@ priv fn whole_days(text: str) -> Option<u64> {
 }
 
 pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
-    let o = Options { claude: "$home/.claude/projects", codex: "$home/.codex/sessions" }
+    let o = Options {}
     let i: u64 = 0
     while i < args.len() {
         let flag = args[i].clone()
@@ -73,9 +74,9 @@ pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
             let .Some(word) = hbiy.skip_word(value) else { fail .BadSkip }
             o.skip.push(word)
         } else if flag == "--claude" {
-            o.claude = value
+            o.claude.push(value)
         } else if flag == "--codex" {
-            o.codex = value
+            o.codex.push(value)
         } else if flag == "--since-rules" {
             o.compare = .Rules { dir: value }
         } else if whole_days(value) is .Some(days) {
@@ -86,5 +87,7 @@ pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
             o.compare = .Date { at }
         }
     }
+    if o.claude.is_empty() { o.claude = ["$home/.claude/projects"] }
+    if o.codex.is_empty() { o.codex = ["$home/.codex/sessions", "$home/.codex/archived_sessions"] }
     o
 }

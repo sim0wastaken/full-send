@@ -5,8 +5,8 @@ pub struct LogFile { pub path: str, pub source: hbiy.Source, pub size: u64, pub 
 
 const CHUNK: u64 = 1_048_576
 
-/// Every log below `root` touched since `since`. Anything the walk can't list or stat is counted.
-pub fn discover(root: str, source: hbiy.Source, since: u64, skip: Vec<str>, mut out: Vec<LogFile>, mut cover: hbiy.Coverage) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Every log below `root`. Anything the walk can't list or stat is counted.
+pub fn discover(root: str, source: hbiy.Source, skip: Vec<str>, mut out: Vec<LogFile>, mut cover: hbiy.Coverage) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(root)? { return }
     let walk = std.fs_ops.walk_dir_report(root)?
     cover.unreadable += walk.skipped.len()
@@ -25,7 +25,7 @@ pub fn discover(root: str, source: hbiy.Source, since: u64, skip: Vec<str>, mut 
             continue
         }
         let modified = std.num.max(st.modified.ns / 1_000_000_000, 0).to_u64()
-        if modified >= since { out.push(LogFile { path: e.path.clone(), source, size: st.len, modified }) }
+        out.push(LogFile { path: e.path.clone(), source, size: st.len, modified })
     }
 }
 

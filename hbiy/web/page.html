@@ -7,9 +7,9 @@
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <title>How bad is yours?</title>
-<meta name="description" content="Drop in your Claude Code and Codex logs. Get a score, a card and the rules that fix your worst habit. Nothing leaves the tab.">
+<meta name="description" content="Your agents kept receipts on every premature 'done'. Drop in your Claude Code and Codex logs for a habit score, a card, and rules for AGENTS.md. Runs offline.">
 <meta property="og:title" content="How bad is yours?">
-<meta property="og:description" content="Drop in your Claude Code and Codex logs. Get a score, a card and the rules that fix your worst habit. Nothing leaves the tab.">
+<meta property="og:description" content="Your agents kept receipts on every premature 'done'. Drop in your Claude Code and Codex logs for a habit score, a card, and rules for AGENTS.md. Runs offline.">
 <meta property="og:image" content="https://sim0wastaken.github.io/full-send/card.png">
 <meta property="og:url" content="https://sim0wastaken.github.io/full-send/">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,37 +20,37 @@
 <main>
   <header>
     <h1>How bad is yours?</h1>
-    <p>Your coding agents log everything they do. Drop the logs in here and find out what your fleet is actually like.</p>
+    <p>Your agents kept receipts on every time they said “done” and you asked what was left. Drop your logs in, get a score and a card, and take home the rules for <code>AGENTS.md</code>.</p>
   </header>
 
   <section class="ask" aria-label="Your logs">
     <div class="pick">
-      <label class="button">Pick Claude Code logs<input id="pick-claude" type="file" webkitdirectory multiple></label>
+      <label class="button">Pick Claude Code folder<input id="pick-claude" type="file" webkitdirectory multiple></label>
       <p><code>~/.claude/projects</code> <button id="copy-claude" class="quiet">Copy path</button></p>
     </div>
     <div class="pick">
-      <label class="button">Pick Codex logs<input id="pick-codex" type="file" webkitdirectory multiple></label>
+      <label class="button">Pick Codex folder<input id="pick-codex" type="file" webkitdirectory multiple></label>
       <p><code>~/.codex/sessions</code> <button id="copy-codex" class="quiet">Copy path</button></p>
     </div>
     <div class="how">
-      <p>Those folders are hidden. On a Mac, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> in the picker and paste the path. Or drag both folders onto this page.</p>
-      <p>Your browser will ask if you want to “upload” the files. It says that for every folder. There is no server here to upload to.</p>
+      <p>Both folders are hidden. On a Mac, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> in the picker and paste the path, or drag both folders onto this page.</p>
+      <p>Your browser may ask to “upload” the folder. Nothing leaves your machine. There is no server here.</p>
     </div>
     <div class="options">
-      <label>Leave these projects out <input id="skip" type="text" placeholder="acme, secret-thing" autocomplete="off" spellcheck="false"></label>
-      <label>Compare before and after <input id="since" type="date"></label>
+      <label>Skip projects <small>Comma-separated words to leave out</small><input id="skip" type="text" placeholder="client-a, private-repo" autocomplete="off" spellcheck="false"></label>
+      <label>Rule change date <small>Compares equal stretches before and after</small><input id="since" type="date"></label>
     </div>
   </section>
-  <p class="phone">Your logs live on your computer. Open this page there.</p>
+  <p class="phone">Your agent logs live on your computer. Open this page there.</p>
 
   <p id="status" role="status"></p>
 
   <section class="verdict" aria-labelledby="verdict">
     <h2 id="verdict" tabindex="-1"><span class="mine">This one is mine</span><span class="yours">This one is yours</span></h2>
-    <img id="card" src="{{CARD}}" width="1200" height="675" alt="Example card. Pain 33 out of 100, grade C, the whale watcher.">
+    <img id="card" src="{{CARD}}" width="1200" height="675" alt="Example card: pain 33 out of 100, grade C, The whale watcher. 4,377 agents, 39.0B tokens.">
     <div class="yours actions">
       <button id="copy-card">Copy card</button>
-      <button id="save-card">Save card</button>
+      <button id="save-card">Save PNG</button>
     </div>
   </section>
 
@@ -58,9 +58,9 @@
 
   <section class="fixes">
     <h2>Rules that fix it</h2>
-    <p>Worst habit first. Paste one block into <code>AGENTS.md</code> or <code>CLAUDE.md</code>. Come back in two weeks and set the date you added it.</p>
+    <p>Worst habit first. Paste one block into <code>AGENTS.md</code> or <code>CLAUDE.md</code>, come back in two weeks, and set the rule change date above to see if the number moved.</p>
     <div id="rules"></div>
-    <div class="actions"><button id="save-rules">Save all of them</button></div>
+    <div class="actions"><button id="save-rules">Download rules (.md)</button></div>
   </section>
   <template id="rule">
     <article>
@@ -73,12 +73,13 @@
 
   <section class="proof">
     <h2>Don't trust me</h2>
-    <p><a href="" download="how-bad-is-yours.html">Save this page</a>, turn off your Wi-Fi and open the file. It works the same.</p>
-    <p>The part that reads your logs is a WebAssembly module with no imports, so it can't reach a network or a disk. The page around it is forbidden from making requests.</p>
+    <p><a href="" download="how-bad-is-yours.html">Save this page</a> (it's one file), kill your Wi-Fi and open it from disk. It works the same.</p>
+    <p>The log reader is a WebAssembly module with zero imports, so it can't touch a network, disk or clock. The page policy blocks fetches, forms and external scripts, though not clicked links or WebRTC, so offline is the honest check.</p>
+    <p>The card prints real counts from your logs. Look before you post.</p>
   </section>
 
   <footer>
-    <p>Written in <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/sim0wastaken/full-send/tree/main/hbiy">Source, method and what it gets wrong</a>.</p>
+    <p>Built in <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/sim0wastaken/full-send/tree/main/hbiy">Source, CLI downloads, and what it gets wrong</a>.</p>
   </footer>
 </main>
 <script type="application/octet-stream" id="engine">{{ENGINE}}</script>

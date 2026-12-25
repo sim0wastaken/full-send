@@ -48,6 +48,7 @@ button:hover { border-color: var(--text); }
   font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--muted);
   border-radius: 4px; padding: 8px 12px; min-height: 44px; width: 100%; min-width: 0;
 }
+small { font-size: 0.875rem; color: var(--muted); }
 ::placeholder { color: var(--muted); opacity: 1; }
 
 #status { font-variant-numeric: tabular-nums; }

@@ -18,6 +18,8 @@ CASES = [
     ("merge forgets a counter", "core/tally.blood", "retries: a.retries + b.retries", "retries: a.retries", ["test", "core"], RED),
     ("skip words ignore the working directory", "core/decode.blood", "d.now.skipped = matches_skip(cwd.as_str()?, d.skip)", "d.now.skipped = false", ["test"], RED),
     ("compressed logs are ignored", "core/feed.blood", "path.ends_with(\".jsonl\") || is_packed(path)", "path.ends_with(\".jsonl\")", ["test"], RED),
+    ("archived Codex sessions are ignored", "cli/options.blood", ", \"$home/.codex/archived_sessions\"", "", ["test"], RED),
+    ("a line that hides an excluded project passes", "core/decode.blood", "if placed is .Err(_) { d.now.skipped = matches_skip(line, d.skip) }", "", ["test", "core"], RED),
     ("a script counts as a person", "core/decode.blood", '|| machine_source(p)?', "", ["test", "core"], RED),
     ("one session is enough to rank a model", "core/models.blood", "&& !row.follow_up.lopsided() ", "", ["test", "core"], RED),
     ("failed edits count", "core/session.blood", "if ok { s.commit(e) }", "s.commit(e)", ["test", "core"], RED),

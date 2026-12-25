@@ -4,7 +4,7 @@
 
 **Two Macs. One Windows box. A Garmin. 253 child threads logged on one machine in 14 days.**
 
-[Models I use](#what-i-actually-use-now) · [Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Count yours](#how-bad-is-yours) · [Starter rules](policy/GLOBAL.md)
+[Models I use](#what-i-actually-use-now) · [Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Judge yours](#how-bad-is-yours) · [Starter rules](policy/GLOBAL.md)
 
 </div>
 
@@ -119,21 +119,19 @@ The aggressive permissions in [reference/](reference/) stay out of the generator
 
 ## How bad is yours?
 
-From the checkout, with a local T3 Code database, run
+![Pain 33 out of 100, grade C, The whale watcher. 4,377 agents, 39.0B tokens.](hbiy/web/card.png)
 
-```sh
-python3 tools/retrospective.py --days 14
-```
-
-Read-only, local, no message text. Built against the T3 Code 0.1.16 schema. [See the query and counting rules.](guides/05-prompts.md)
-
-In my two-week sample on **one machine**, 37 parent threads produced 289 delegation records. Subtract 34 repeat references and two missing child IDs and you get **253 distinct child threads**. In one session the count went from 40 to ten just by counting correctly.
-
-Here's the part I still do by hand. Find the first place the agent said “done.” Read the very next thing you typed.
+I used to audit my sessions by hand. Find the first place the agent said “done.” Read the very next thing you typed.
 
 If it was “open it on your phone,” put that in the acceptance test. If it was “who moved staging,” pick a release owner. If it was this, maybe change the model picker.
 
 > opus xhigh for reading a website? wtf are you doing with my tokens
+
+Now a machine does it for you. Open [**the page**](https://sim0wastaken.github.io/full-send/) (one file, zero-import WebAssembly, works with Wi-Fi off) and drop in `~/.claude/projects` and `~/.codex/sessions`, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and method](hbiy/README.md)).
+
+On my 11.3 GB of logs across 155 active days, it scored **33/100, grade C, “The whale watcher”** in 0.66 s natively (2.9 s in Chrome). My worst offenses were 29.7k huge-context calls for tiny answers, one agent calling a broken MCP server 511 times in a row, and 12.9% of answered “done” claims needing a follow-up.
+
+If you also want delegation counts from a local T3 Code database (read-only, no message text, schema 0.1.16, [counting rules](guides/05-prompts.md)), run `python3 tools/retrospective.py --days 14`. In my two-week sample on one machine, 37 parent threads produced 289 delegation records and **253 distinct child threads**.
 
 [Read the retrospective that changed my global files →](sessions/08-gardening.md)
 

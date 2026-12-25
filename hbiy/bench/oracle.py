@@ -2,7 +2,7 @@
 """Independent recount of hbiy's structural metrics in plain Python, used as a correctness oracle and
 speed baseline. Compressed Codex logs go through the `zstd` command. Prints counts and timings only. Phrase-based metrics are left out: they would need the
 same word lists, and agreeing with yourself proves nothing.
-Usage: python3 bench/oracle.py [--claude DIR] [--codex DIR] [--skip WORD]..."""
+Usage: python3 bench/oracle.py [--claude DIR]... [--codex DIR]... [--skip WORD]..."""
 import argparse, collections, contextlib, datetime, json, os, re, subprocess, time
 from concurrent.futures import ProcessPoolExecutor
 
@@ -58,7 +58,7 @@ def scan(job):
             kind, at = o.get("type"), ts(o)
             p = o.get("payload") or {}
             if codex:
-                cwd = p.get("cwd") if kind in ("session_meta", "turn_context") else (p.get("item") or {}).get("cwd")
+                cwd = p.get("cwd") or (p.get("item") or {}).get("cwd")
             else:
                 cwd = o.get("cwd")
             if cwd:
@@ -114,15 +114,17 @@ def scan(job):
 
 def main():
     args = argparse.ArgumentParser()
-    args.add_argument("--claude", default=os.path.expanduser("~/.claude/projects"))
-    args.add_argument("--codex", default=os.path.expanduser("~/.codex/sessions"))
+    args.add_argument("--claude", action="append")
+    args.add_argument("--codex", action="append")
     args.add_argument("--skip", action="append", default=[])
     args = args.parse_args()
     skip = [flat(s) for s in args.skip]
     started = time.time()
     jobs, others = [], 0
-    for base, codex in ((args.claude, False), (args.codex, True)):
-        for folder, _, names in os.walk(base):
+    claude = args.claude or ["~/.claude/projects"]
+    codex = args.codex or ["~/.codex/sessions", "~/.codex/archived_sessions"]
+    for base, codex in [(b, False) for b in claude] + [(b, True) for b in codex]:
+        for folder, _, names in os.walk(os.path.expanduser(base)):
             for p in (os.path.join(folder, name) for name in names):
                 if not p.endswith((".jsonl", ".jsonl.zst")):
                     others += 1

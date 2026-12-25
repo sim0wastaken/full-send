@@ -1,17 +1,19 @@
-import { Engine, type Frame, type Log, Refused } from './engine.ts'
+import { Engine, type Frame, type Log, Refused, type Report } from './engine.ts'
 
 const COPY = {
-  none: 'No logs in there. Look for a folder full of .jsonl files.',
+  none: 'No logs found in that folder. Pick a folder containing .jsonl or .jsonl.zst files.',
   reading: (done: string, all: string) => `Reading ${done} of ${all}`,
-  read: (files: string, seconds: string) => `Read ${files} logs in ${seconds} s. Nothing left this tab.`,
-  missed: (n: number) => ` ${n} changed while I was reading or didn't fit in memory, so they're not in here.`,
-  badSkip: 'A skip word needs at least one letter or digit.',
-  tooSoon: 'Pick a day at least a day ago.',
+  read: (seconds: string) => `Read in ${seconds} s, locally in this tab.`,
+  missed: (n: number) => ` ${n} couldn't be read and ${n === 1 ? "isn't" : "aren't"} counted.`,
+  badSkip: 'Each skip word needs at least one letter or digit.',
+  tooSoon: 'Pick a date at least one day ago.',
   copied: 'Copied',
-  cantCopy: "Your browser won't let me copy. Save it instead.",
+  cantCopy: 'Clipboard blocked by this browser. Save the file instead.',
 }
 
-type Job = { file: File; path: string } & Log
+type Source = 'claude' | 'codex'
+type Found = { file: File; path: string }
+type Job = Found & Log
 type Ask = { log: File | ArrayBuffer; size: number; path: string; about: Log; frame: Frame; words: string }
 type Answer = { slice: Uint8Array<ArrayBuffer> } | { missed: true } | { refused: true }
 
@@ -63,10 +65,13 @@ function page(source: string): void {
   const skip = $<HTMLInputElement>('skip')
   const since = $<HTMLInputElement>('since')
   const card = $<HTMLImageElement>('card')
+  const example = { src: card.src, alt: card.alt }
   const jobs = new Map<string, Job>()
   const others = new Set<string>()
   const script = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+  const unreadable = new Set<string>()
   let crew: Worker[] = []
+  let run = 0
   let picture = new Blob()
   let rules = ''
   let name = 'hbiy-card'
@@ -77,24 +82,30 @@ function page(source: string): void {
     return WebAssembly.compile(await new Response(wasm).arrayBuffer())
   })()
 
-  function add(files: { file: File; path: string }[]): void {
+  /** A second look at the same folder replaces the first. A drop has no source, so file names decide. */
+  function add(files: Found[], source?: Source): void {
     for (const { file, path } of files) {
       const packed = file.name.endsWith('.jsonl.zst')
-      const key = `${file.name} ${file.size} ${file.lastModified}`
-      if (!packed && !file.name.endsWith('.jsonl')) others.add(`${path} ${key}`)
-      else jobs.set(key, { file, path, packed, codex: file.name.startsWith('rollout-'), modified: Math.floor(file.lastModified / 1000) })
+      const codex = source === 'codex' || file.name.startsWith('rollout-')
+      const key = `${codex ? 'codex' : 'claude'} ${path}`
+      if (!packed && !file.name.endsWith('.jsonl')) others.add(key)
+      else jobs.set(key, { file, path, packed, codex, modified: Math.floor(file.lastModified / 1000) })
     }
     if (jobs.size === 0) status.textContent = COPY.none
     else void judge()
   }
 
   async function judge(): Promise<void> {
+    const mine = ++run
     for (const w of crew) w.terminate()
+    crew = []
+    document.body.dataset.state = 'reading'
     const started = performance.now()
     const split = since.value ? Date.parse(since.value) / 1000 : 0
     const frame: Frame = { days: 0, split, now: Math.floor(Date.now() / 1000) }
     const words = skip.value.split(',').join('\n')
     const wasm = await module
+    if (run !== mine) return
     const all = [...jobs.values()].sort((a, b) => b.file.size - a.file.size)
     const size = all.reduce((n, j) => n + j.file.size, 0)
     // One worker takes the giants in turn, so memory holds one of them at a time.
@@ -102,14 +113,13 @@ function page(source: string): void {
     const queue = all.filter((j) => j.file.size < BIG)
     const slices: Uint8Array<ArrayBuffer>[] = []
     let done = 0
-    let missed = 0
-    document.body.dataset.state = 'reading'
+    let missed = unreadable.size
 
-    const mine: Worker[] = Array.from({ length: Math.min(navigator.hardwareConcurrency || 4, 8) }, () => new Worker(script))
-    crew = mine
+    const workers: Worker[] = Array.from({ length: Math.min(navigator.hardwareConcurrency || 4, 8) }, () => new Worker(script))
+    crew = workers
     const finished = await new Promise<boolean>((resolve) => {
-      let busy = mine.length
-      for (const [i, w] of mine.entries()) {
+      let busy = workers.length
+      for (const [i, w] of workers.entries()) {
         let job: Job | undefined
         const next = async () => {
           job = (i === 0 ? giants.shift() : undefined) ?? queue.shift()
@@ -141,20 +151,24 @@ function page(source: string): void {
         void next()
       }
     })
-    if (crew !== mine) return
-    for (const w of mine) w.terminate()
+    if (run !== mine) return
+    for (const w of workers) w.terminate()
     if (!finished) {
+      Object.assign(card, example)
       document.body.dataset.state = 'idle'
       status.textContent = split ? COPY.tooSoon : COPY.badSkip
       return
     }
     const ms = Math.round(performance.now() - started)
-    await show(new Engine(wasm).report(slices, frame, ms, others.size), split > 0)
-    status.textContent = COPY.read(slices.length.toLocaleString('en'), (ms / 1000).toFixed(1)) + (missed ? COPY.missed(missed) : '')
+    const report = new Engine(wasm).report(slices, frame, ms, others.size)
+    const painted = await paint(report.card)
+    if (run !== mine) return
+    show(report, painted, split > 0)
+    status.textContent = COPY.read((ms / 1000).toFixed(1)) + (missed ? COPY.missed(missed) : '')
   }
 
-  async function show(r: { card: string; text: string; fixes: string }, comparing: boolean): Promise<void> {
-    picture = await paint(r.card)
+  function show(r: Report, painted: Blob, comparing: boolean): void {
+    picture = painted
     URL.revokeObjectURL(card.src)
     card.src = URL.createObjectURL(picture)
     card.alt = new DOMParser().parseFromString(r.card, 'image/svg+xml').querySelector('desc')?.textContent ?? ''
@@ -222,10 +236,10 @@ function page(source: string): void {
   $('save-card').addEventListener('click', () => save(picture, `${name}.png`))
   $('save-rules').addEventListener('click', () => save(new Blob([rules], { type: 'text/markdown' }), 'hbiy-fixes.md'))
 
-  for (const id of ['pick-claude', 'pick-codex']) {
-    const input = $<HTMLInputElement>(id)
+  for (const source of ['claude', 'codex'] as const) {
+    const input = $<HTMLInputElement>(`pick-${source}`)
     input.addEventListener('change', () => {
-      add([...(input.files ?? [])].map((file) => ({ file, path: file.webkitRelativePath })))
+      add([...(input.files ?? [])].map((file) => ({ file, path: file.webkitRelativePath })), source)
       input.value = ''
     })
   }
@@ -238,24 +252,28 @@ function page(source: string): void {
   document.addEventListener('drop', async (e) => {
     e.preventDefault()
     const entries = [...(e.dataTransfer?.items ?? [])].map((i) => i.webkitGetAsEntry())
-    add((await Promise.all(entries.map((x) => (x ? walk(x) : [])))).flat())
+    add((await Promise.all(entries.map((x) => (x ? walk(x, unreadable) : [])))).flat())
   })
 }
 
-async function walk(entry: FileSystemEntry): Promise<{ file: File; path: string }[]> {
+/** Every file below a dropped entry. What the browser won't open is added to `unreadable`. */
+async function walk(entry: FileSystemEntry, unreadable: Set<string>): Promise<Found[]> {
+  const path = entry.fullPath
+  unreadable.delete(path)
+  const lost = () => void unreadable.add(path)
   if (entry.isFile) {
-    const file = await new Promise<File | null>((resolve) => (entry as FileSystemFileEntry).file(resolve, () => resolve(null)))
-    return file ? [{ file, path: entry.fullPath }] : []
+    const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)).catch(lost)
+    return file ? [{ file, path }] : []
   }
   const reader = (entry as FileSystemDirectoryEntry).createReader()
   const children: FileSystemEntry[] = []
   // A directory comes in batches, and an empty one marks the end.
   for (;;) {
-    const batch = await new Promise<FileSystemEntry[]>((resolve) => reader.readEntries(resolve, () => resolve([])))
-    if (batch.length === 0) break
+    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject)).catch(lost)
+    if (!batch?.length) break
     children.push(...batch)
   }
-  return (await Promise.all(children.map(walk))).flat()
+  return (await Promise.all(children.map((child) => walk(child, unreadable)))).flat()
 }
 
 if (typeof document === 'undefined') worker()

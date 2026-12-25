@@ -11,7 +11,7 @@ const LOG: str = """
 
 const EVER: hbiy.Window = hbiy.Window {}
 
-fn options() -> hbiy.cli.Options { hbiy.cli.Options { claude: "/claude", codex: "/codex" } }
+fn options() -> hbiy.cli.Options { hbiy.cli.Options { claude: ["/claude"], codex: ["/codex"] } }
 
 fn all(o: hbiy.cli.Options, now: u64) -> hbiy.Report needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     hbiy.cli.examine(o, hbiy.recent(0, now), now)?.after
@@ -77,6 +77,21 @@ test "events outside the window are ignored" {
     }
 }
 
+test "a comparison reads restored logs whatever their file dates say, and lists what it left out" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/claude")?
+        std.sys.Fs.write("/claude/a.jsonl", std.bytes.of_str(LOG))?
+        std.sys.Fs.write("/claude/b.jsonl", b"{\"type\":\"new\"}\n")?
+        std.sys.Fs.write("/claude/c.parquet", b"new format")?
+        let split = hbiy.epoch_seconds("2026-12-02T00:00:00Z")
+        let now = std.u64.MAX / 4
+        let found = hbiy.cli.examine(options(), hbiy.Frame { window: hbiy.Window { from: split - hbiy.DAY, split }, days: 1 }, now)?
+        assert found.before.tally.calls == 2
+        let text = hbiy.diff(found, false)
+        assert text.contains("1 other file in those folders") && text.contains("1 with nothing recognisable inside")
+    }
+}
+
 test "skip words drop a project by folder, by root or by working directory" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         let mine = LOG.replace("{\"timestamp\"", "{\"cwd\":\"/work/mine\",\"timestamp\"")
@@ -92,7 +107,7 @@ test "skip words drop a project by folder, by root or by working directory" {
         assert everything.coverage.files == 5 && everything.coverage.skipped == 0 && everything.tally.calls == 8
         let some = all(hbiy.cli.Options { skip: ["acme", "ac-me"], ..options() }, 0)?
         assert some.coverage.files == 1 && some.coverage.skipped == 3 && some.coverage.unplaced == 1 && some.tally.calls == 2
-        let rooted = all(hbiy.cli.Options { skip: ["acme"], claude: "/claude/-work-Acme", codex: "/none", ..options() }, 0)?
+        let rooted = all(hbiy.cli.Options { skip: ["acme"], claude: ["/claude/-work-Acme"], codex: ["/none"], ..options() }, 0)?
         assert rooted.coverage.files == 0 && rooted.coverage.skipped == 1
     }
 }
@@ -109,7 +124,7 @@ test "no logs is a report, not a crash" {
 
 test "flags" {
     let o = hbiy.cli.parse_options(["--days", "14", "--skip", "Ac_me", "--out", "x", "--models"], "/h")?
-    assert o.days == 14 && o.skip == ["ac-me"] && o.out == .Some("x") && o.models && o.codex == "/h/.codex/sessions"
+    assert o.days == 14 && o.skip == ["ac-me"] && o.out == .Some("x") && o.models && o.codex == ["/h/.codex/sessions", "/h/.codex/archived_sessions"]
     assert hbiy.cli.parse_options(["--compare", "14"], "/h")?.compare is .Days { days: 14 }
     assert hbiy.cli.parse_options(["--compare", "2026-12-10"], "/h")?.compare is .Date { at: 1_796_860_800 }
     for bad in [["--days", "0"], ["--compare", "soon"], ["--skip", ""], ["--skip", "/"], ["--compare", "2026-02-30"]] {

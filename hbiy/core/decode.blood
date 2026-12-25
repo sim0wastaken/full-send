@@ -46,12 +46,17 @@ pub fn Decoder.unplaced(d: Decoder) -> bool { !d.skip.is_empty() && !d.now.place
 /// and changes nothing.
 pub fn Decoder.line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fails { std.json.Bad } {
     if d.now.skipped { return false }
+    if !d.skip.is_empty() {
+        // A line that can't name its project must not mention an excluded one either.
+        let placed = try locate(mut d, line)
+        if placed is .Err(_) { d.now.skipped = matches_skip(line, d.skip) }
+        if d.now.skipped { return false }
+    }
     let before = d.now
     let keep = out.len()
     let used = try decode(mut d, line, mut out)
     if used is .Ok(u) { return u }
-    // What the line said about its project stands even when the rest of it can't be read.
-    d.now = Now { place: d.now.place, placed: d.now.placed, skipped: d.now.skipped, ..before }
+    d.now = before
     out.truncate(keep)
     used?
 }
@@ -103,9 +108,24 @@ pub fn matches_skip(text: [u8], skip: Vec<str>) -> bool {
     false
 }
 
-/// Checks a record's working directory, decoded, once per distinct value.
+/// Finds the working directory of any record, whatever its type and whatever else is wrong with it.
+priv fn locate(mut d: Decoder, line: [u8]) fails { std.json.Bad } {
+    let c = std.json.Cursor.new(line)
+    if d.source is .Claude {
+        if c.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
+        return
+    }
+    let .Some(p) = c.opt_field("payload")? else { return }
+    if !(p.kind()? is .Object) { return }
+    if p.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
+    let .Some(item) = p.opt_field("item")? else { return }
+    if d.now.skipped || !(item.kind()? is .Object) { return }
+    if item.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
+}
+
+/// Checks a working directory, decoded, once per distinct value.
 priv fn place(mut d: Decoder, cwd: std.json.Cursor) fails { std.json.Bad } {
-    if d.skip.is_empty() || !(cwd.kind()? is .Str) { return }
+    if !(cwd.kind()? is .Str) { return }
     let raw = cwd.as_str_raw()?
     if raw.is_empty() || (d.now.placed && print1(raw) == d.now.place) { return }
     d.now.placed = true
@@ -190,12 +210,9 @@ priv fn claude_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fai
             let t = f.value.as_str_raw()?
             assistant = t.eq("assistant")
             user = t.eq("user")
-            if !assistant && !user && d.skip.is_empty() { return false }
+            if !assistant && !user { return false }
         } else if k.eq("timestamp") {
             at = epoch_seconds(f.value.as_str_raw()?)
-        } else if k.eq("cwd") {
-            place(mut d, f.value)?
-            if d.now.skipped { return false }
         } else if k.eq("isMeta") {
             meta = f.value.as_bool()?
         } else if k.eq("isCompactSummary") {
@@ -321,21 +338,16 @@ priv fn codex_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fail
     }
     let .Some(p) = std.json.Cursor.new(line).opt_field("payload")? else { return false }
     if session || context {
-        if p.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
         if context { d.now.family = family_of(raw(p, "model")?) }
         if session && !d.now.headed {
             d.now.headed = true
             d.now.child = raw(p, "thread_source")?.eq("subagent") || machine_source(p)?
         }
-        return !d.now.skipped
+        return true
     }
     let kind = raw(p, "type")?
     if kind.eq("item_completed") {
         let .Some(item) = p.opt_field("item")? else { return false }
-        if !d.skip.is_empty() && item.opt_field("cwd")? is .Some(cwd) {
-            place(mut d, cwd)?
-            if d.now.skipped { return false }
-        }
         return codex_item(mut d, at, item, mut out)?
     }
     if kind.eq("token_count") {
