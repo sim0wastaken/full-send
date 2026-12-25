@@ -68,7 +68,7 @@ node web/build.ts hbiy.wasm site             # needs Node 26 and wasm-ld (BLOOD_
 
 Checks:
 
-The sabotage script copies the project and breaks it in 20 ways one at a time on every pull request: Blood's compiler stops 4 before a test runs, and tests catch the other 16.
+The sabotage script copies the project and breaks it in 20 ways one at a time on every pull request that touches it: Blood's compiler stops 4 before a test runs, and tests catch the other 16.
 
 ```sh
 blood check && blood test                    # 58 tests

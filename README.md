@@ -129,7 +129,7 @@ If it was “open it on your phone,” put that in the acceptance test. If it wa
 
 `hbiy` automates that audit across your Claude Code and Codex log folders (`~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions`). Open [**the page**](https://sim0wastaken.github.io/full-send/) (one offline file, works with Wi-Fi off) and drop them in, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and full numbers](hbiy/README.md)).
 
-It's written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026) so the compiler refuses to build if log text can be stored in the report, and one engine builds both the native CLI and the offline page. Every pull request runs 20 planted bugs against it: 4 stopped by the compiler, 16 caught by tests.
+It's written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026) so the compiler refuses to build if log text can be stored in the report, and one engine builds both the native CLI and the offline page. Every pull request that touches it runs 20 planted bugs: 4 stopped by the compiler, 16 caught by tests.
 
 On my 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”**
 
