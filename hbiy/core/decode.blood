@@ -17,6 +17,8 @@ priv struct Now {
     reads: u64 = 0
     total: u64 = 0
     child: bool = false
+    /// The first Codex header is the session's own. A fork repeats its parent's after it.
+    headed: bool = false
     echo: u64 = 0
     /// Fingerprint of the last working directory checked against the skip words.
     place: u64 = 0
@@ -48,7 +50,8 @@ pub fn Decoder.line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fai
     let keep = out.len()
     let used = try decode(mut d, line, mut out)
     if used is .Ok(u) { return u }
-    d.now = before
+    // What the line said about its project stands even when the rest of it can't be read.
+    d.now = Now { place: d.now.place, placed: d.now.placed, skipped: d.now.skipped, ..before }
     out.truncate(keep)
     used?
 }
@@ -187,7 +190,7 @@ priv fn claude_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fai
             let t = f.value.as_str_raw()?
             assistant = t.eq("assistant")
             user = t.eq("user")
-            if !assistant && !user { return false }
+            if !assistant && !user && d.skip.is_empty() { return false }
         } else if k.eq("timestamp") {
             at = epoch_seconds(f.value.as_str_raw()?)
         } else if k.eq("cwd") {
@@ -320,17 +323,20 @@ priv fn codex_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fail
     if session || context {
         if p.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
         if context { d.now.family = family_of(raw(p, "model")?) }
-        // Older builds say `"source": {"subagent": ...}` instead of naming the thread source.
-        if session {
-            let nested = p.opt_field("source")? is .Some(s) && s.kind()? is .Object
-            d.now.child = nested || raw(p, "thread_source")?.eq("subagent")
+        if session && !d.now.headed {
+            d.now.headed = true
+            d.now.child = raw(p, "thread_source")?.eq("subagent") || machine_source(p)?
         }
         return !d.now.skipped
     }
     let kind = raw(p, "type")?
     if kind.eq("item_completed") {
-        if p.opt_field("item")? is .Some(item) { codex_item(mut d, at, item, mut out)? }
-        return true
+        let .Some(item) = p.opt_field("item")? else { return false }
+        if !d.skip.is_empty() && item.opt_field("cwd")? is .Some(cwd) {
+            place(mut d, cwd)?
+            if d.now.skipped { return false }
+        }
+        return codex_item(mut d, at, item, mut out)?
     }
     if kind.eq("token_count") {
         codex_usage(mut d, at, p, mut out)?
@@ -339,6 +345,14 @@ priv fn codex_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fail
     if !kind.eq("turn_aborted") { return false }
     out.push(Event { at, signal: .Interrupted })
     true
+}
+
+/// `codex exec` is a script or another agent talking, although it calls its thread source `user`. A
+/// subagent of an older build has `"source": {"subagent": ...}`.
+priv fn machine_source(meta: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let .Some(s) = meta.opt_field("source")? else { return false }
+    let kind = s.kind()?
+    kind is .Object || (kind is .Str && s.as_str_raw()?.eq("exec"))
 }
 
 /// `token_count` repeats when only the rate limits moved; the running total tells the two apart. Codex
@@ -357,16 +371,17 @@ priv fn codex_usage(mut d: Decoder, at: u64, p: std.json.Cursor, mut out: Vec<Ev
     emit_call(mut d, at, usage, mut out)
 }
 
-priv fn codex_item(mut d: Decoder, at: u64, item: std.json.Cursor, mut out: Vec<Event>) fails { std.json.Bad } {
+/// False for an item this report has no use for.
+priv fn codex_item(mut d: Decoder, at: u64, item: std.json.Cursor, mut out: Vec<Event>) -> bool fails { std.json.Bad } {
     let kind = raw(item, "type")?
     if kind.eq("UserMessage") {
-        let .Some(content) = item.opt_field("content")? else { return }
+        let .Some(content) = item.opt_field("content")? else { return false }
         user_text(mut d, at, message_text(content)? ?? "", false, mut out)
     } else if kind.eq("AgentMessage") {
         // A message without a phase is read as final; only a named commentary phase is known not to be.
         let phase = raw(item, "phase")?
-        if !(phase.is_empty() || phase.eq("final_answer")) { return }
-        let .Some(content) = item.opt_field("content")? else { return }
+        if !(phase.is_empty() || phase.eq("final_answer")) { return true }
+        let .Some(content) = item.opt_field("content")? else { return false }
         if message_text(content)? is .Some(text) { closing_text(mut d, at, text, mut out) }
     } else if kind.eq("CommandExecution") {
         let print = print_of(kind, item.field("command")?.raw()?, "")
@@ -376,11 +391,14 @@ priv fn codex_item(mut d: Decoder, at: u64, item: std.json.Cursor, mut out: Vec<
         let look = item.bool_or("readOnlyHint", false)?
         codex_act(mut d, at, item, print_of(raw(item, "tool")?, arguments, "mcp"), .Other, look, mut out)?
     } else if kind.eq("FileChange") {
-        let .Some(changes) = item.opt_field("changes")? else { return }
+        let .Some(changes) = item.opt_field("changes")? else { return false }
         codex_act(mut d, at, item, print_of(kind, changes.raw()?, ""), .Edit, false, mut out)?
     } else if kind.eq("ContextCompaction") {
         compacted(mut d, at, mut out)
+    } else {
+        return false
     }
+    true
 }
 
 /// Codex logs a tool call once, when it ends.

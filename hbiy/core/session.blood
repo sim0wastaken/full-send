@@ -54,11 +54,6 @@ pub fn advance(v: Verdicts, t: Turn) -> Verdicts {
     }
 }
 
-/// `[from, to)` in Unix seconds, cut in two at `split`. Without a comparison `split` is `from` and
-/// everything lands in the second half.
-@derive(Copy, Eq, Show)
-pub struct Window { pub from: u64 = 0, pub split: u64 = 0, pub to: u64 = std.u64.MAX }
-
 /// One agent was busy in one five-minute slot. The scanner numbers the agents.
 @derive(Copy, bind.Pack)
 pub struct Beat { pub slot: u64, pub tokens: u64, pub agent: u64 = 0 }
@@ -133,7 +128,9 @@ priv fn Session.cross(mut s: Session) {
 
 pub fn Session.step(mut s: Session, e: Event) {
     if e.at < s.window.from || e.at >= s.window.to { return }
-    if !s.crossed && s.window.split > s.window.from && e.at >= s.window.split { s.cross() }
+    if !s.crossed && s.window.compares() && e.at >= s.window.split { s.cross() }
+    // A Claude call is only complete once later lines have arrived, so it can turn up after the split.
+    let late = s.crossed && e.at < s.window.split
     match e.signal {
         .Prompt { voice, reply } => {
             if voice is .Human {
@@ -164,7 +161,11 @@ pub fn Session.step(mut s: Session, e: Event) {
         },
         .Outcome { id, ok } => s.outcome(id, ok),
         .Edit { id, file, forward, inverse } => s.staged.push(Staged { id, at: e.at, file, forward, inverse }),
-        .Call { family, usage, errand } => s.call(e.at, family, usage, errand),
+        .Call { family, usage, errand } => {
+            if late { std.mem.swap(mut s.before, mut s.part) }
+            s.call(e.at, family, usage, errand)
+            if late { std.mem.swap(mut s.before, mut s.part) }
+        },
     }
 }
 
@@ -229,6 +230,8 @@ priv fn Session.outcome(mut s: Session, id: u64, ok: bool) {
     s.part.rows[row].outcomes = s.part.rows[row].outcomes.plus(ByWork.one(f.work))
     if ok {
         s.streak = 0
+        // Something else worked in between, so a rerun is no longer blind.
+        s.failed.clear()
         return
     }
     s.part.tally.fails += 1
@@ -240,6 +243,11 @@ priv fn Session.outcome(mut s: Session, id: u64, ok: bool) {
 }
 
 priv fn Session.commit(mut s: Session, e: Staged) {
+    if s.crossed && e.at < s.window.split {
+        s.before.tally.edits += 1
+        s.before.touch(e)
+        return
+    }
     let was = s.edited.lookup(e.file) ?? Edited { times: 0, forward: 0 }
     let times = was.times + 1
     s.part.tally.edits += 1
@@ -248,11 +256,15 @@ priv fn Session.commit(mut s: Session, e: Staged) {
     if times == HOT { s.part.tally.hot_files += 1 }
     s.part.tally.hottest_file = std.num.max(s.part.tally.hottest_file, times)
     s.edited.insert(e.file, Edited { times, forward: e.forward })
+    s.part.touch(e)
+}
+
+priv fn Part.touch(mut p: Part, e: Staged) {
     if e.at == 0 { return }
     let hour = e.at / HOUR
-    let n = s.part.touches.len()
-    if n > 0 && s.part.touches[n - 1].file == e.file && s.part.touches[n - 1].hour == hour { return }
-    s.part.touches.push(Touch { file: e.file, hour })
+    let n = p.touches.len()
+    if n > 0 && p.touches[n - 1].file == e.file && p.touches[n - 1].hour == hour { return }
+    p.touches.push(Touch { file: e.file, hour })
 }
 
 priv fn Session.call(mut s: Session, at: u64, family: Family, usage: Usage, errand: bool) {
@@ -329,7 +341,7 @@ priv fn Session.call(mut s: Session, at: u64, family: Family, usage: Usage, erra
 
 /// Folds the end state in. `open` means the log may still grow or couldn't be read to its end.
 pub fn Session.finish(mut s: Session, open: bool) {
-    if !s.crossed && s.window.split > s.window.from { s.cross() }
+    if !s.crossed && s.window.compares() { s.cross() }
     if s.verdicts.phase is .Working {
         let stuck = if open { Tally { unresolved: 1 } } else { Tally { dead_ends: 1 } }
         if s.part.tally.human_prompts > 0 {

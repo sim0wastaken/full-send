@@ -14,7 +14,7 @@ const EVER: hbiy.Window = hbiy.Window {}
 fn options() -> hbiy.cli.Options { hbiy.cli.Options { claude: "/claude", codex: "/codex" } }
 
 fn all(o: hbiy.cli.Options, now: u64) -> hbiy.Report needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
-    hbiy.cli.examine(o, hbiy.cli.recent(0, now), now)?.after
+    hbiy.cli.examine(o, hbiy.recent(0, now), now)?.after
 }
 
 fn file(path: str) -> hbiy.cli.LogFile { hbiy.cli.LogFile { path: path.clone(), source: .Claude, size: 0, modified: 0 } }
@@ -48,6 +48,24 @@ test "chunk size, a missing last newline and long lines never change the result"
     }
 }
 
+test "a compressed log reads the same as a plain one, and a damaged one is reported" {
+    provide { std.sys.MemFs } {
+        let log = "$LOG\n".repeat(400)
+        let packed = std.compress.zstd.compress(log)
+        std.sys.Fs.write("/a.jsonl", std.bytes.of_str(log))?
+        std.sys.Fs.write("/a.jsonl.zst", packed.clone())?
+        packed.truncate(packed.len() - 9)
+        std.sys.Fs.write("/cut.jsonl.zst", packed)?
+        let plain = hbiy.cli.autopsy(file("/a.jsonl"), EVER, [], std.u64.MAX)
+        assert plain.lines == 2_000 && plain.after.tally.calls == 800
+        for chunk in [1u64, 7, 4_096, 1_048_576] {
+            let s = hbiy.cli.autopsy(file("/a.jsonl.zst"), EVER, [], std.u64.MAX, chunk)
+            assert s.after.tally == plain.after.tally && s.lines == plain.lines && s.bytes == log.len() && !s.unreadable
+        }
+        assert hbiy.cli.autopsy(file("/cut.jsonl.zst"), EVER, [], std.u64.MAX).unreadable
+    }
+}
+
 test "events outside the window are ignored" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write("/a.jsonl", std.bytes.of_str(LOG))?
@@ -67,8 +85,10 @@ test "skip words drop a project by folder, by root or by working directory" {
         std.sys.Fs.write("/claude/-work-mine/a.jsonl", std.bytes.of_str(mine))?
         std.sys.Fs.write("/claude/-elsewhere/a.jsonl", std.bytes.of_str(mine.replace("/work/mine", "/work/ac_me")))?
         std.sys.Fs.write("/claude/-elsewhere/b.jsonl", std.bytes.of_str(LOG))?
-        std.sys.Fs.write("/codex/2026/r.jsonl", b"{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/work/ACME/api\"}}\n")?
+        std.sys.Fs.write("/codex/2026/r.jsonl.zst", std.compress.zstd.compress(b"{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/work/ACME/api\"}}\n"))?
+        std.sys.Fs.write("/codex/2026/r.parquet", b"new format")?
         let everything = all(options(), 0)?
+        assert everything.coverage.others == 1 && hbiy.terminal(everything, false).contains("1 other file in those folders")
         assert everything.coverage.files == 5 && everything.coverage.skipped == 0 && everything.tally.calls == 8
         let some = all(hbiy.cli.Options { skip: ["acme", "ac-me"], ..options() }, 0)?
         assert some.coverage.files == 1 && some.coverage.skipped == 3 && some.coverage.unplaced == 1 && some.tally.calls == 2
@@ -100,10 +120,10 @@ test "flags" {
 }
 
 test "a comparison covers equal whole days on both sides" {
-    let day = hbiy.cli.DAY
-    let f = hbiy.cli.around(100 * day, 0, 103 * day + 5) ?? hbiy.cli.Frame { window: hbiy.Window {}, days: 0 }
+    let day = hbiy.DAY
+    let f = hbiy.around(100 * day, 0, 103 * day + 5) ?? hbiy.Frame { window: hbiy.Window {}, days: 0 }
     assert f.days == 3 && f.window == hbiy.Window { from: 97 * day, split: 100 * day, to: 103 * day }
-    let capped = hbiy.cli.around(100 * day, 0, 190 * day) ?? hbiy.cli.Frame { window: hbiy.Window {}, days: 0 }
+    let capped = hbiy.around(100 * day, 0, 190 * day) ?? hbiy.Frame { window: hbiy.Window {}, days: 0 }
     assert capped.days == 14 && capped.window.to == 114 * day
-    assert hbiy.cli.around(100 * day, 0, 100 * day + 50) is .None
+    assert hbiy.around(100 * day, 0, 100 * day + 50) is .None
 }

@@ -118,6 +118,15 @@ test "a spiral charges the calls made after it formed" {
     assert r.tally.spirals == 1 && r.tally.spiral_calls == 1
 }
 
+test "only a thread a person opened has a person in it" {
+    let ask = item("\"type\":\"UserMessage\",\"content\":[{\"type\":\"text\",\"text\":\"build it\"}]")
+    for source in ["\"exec\",\"thread_source\":\"user\"", "{\"subagent\":\"review\"}", "\"vscode\",\"thread_source\":\"subagent\""] {
+        assert codex(["{\"type\":\"session_meta\",\"payload\":{\"source\":$source}}", ask.clone()]).tally.threads == 0
+    }
+    let own = "{\"type\":\"session_meta\",\"payload\":{\"source\":\"vscode\",\"thread_source\":\"user\"}}"
+    assert codex([own, "{\"type\":\"session_meta\",\"payload\":{\"source\":\"exec\"}}", ask]).tally.threads == 1
+}
+
 test "a claim is charged to the model that made it" {
     let done = "{$T,\"type\":\"assistant\",\"message\":{\"id\":\"a\",\"model\":\"claude-opus-5\",\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}"
     let r = claude([done, says("what's left?"), call("b", "\"input_tokens\":1").replace("opus", "haiku")])
@@ -149,6 +158,37 @@ test "skip words match the decoded working directory in both formats" {
     let lost = hbiy.probe(.Claude, skip, window, says("x"), false)
     assert lost.unplaced && lost.after.tally == hbiy.Tally {}
     assert hbiy.skip_word("") is .None && hbiy.skip_word("_./") is .None
+}
+
+test "a project named late, or on a line that is otherwise unreadable, still drops the log" {
+    let skip: Vec<str> = [hbiy.skip_word("acme") ?? ""]
+    let mine = says("x").replace("{\"timestamp", "{\"cwd\":\"/w/mine\",\"timestamp")
+    let progress = "{\"type\":\"progress\",\"cwd\":\"/w/acme\"}"
+    assert hbiy.probe(.Claude, skip, hbiy.Window {}, "$mine\n$progress", false).skipped
+    let meta = "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/mine\"}}"
+    let broken = "{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/w/acme\",\"model\":7}}"
+    let elsewhere = item("\"type\":\"CommandExecution\",\"id\":\"1\",\"command\":[\"ls\"],\"cwd\":\"/w/acme\",\"status\":\"completed\"")
+    for line in [broken, elsewhere] {
+        let s = hbiy.probe(.Codex, skip, hbiy.Window {}, "$meta\n$line\n${tokens(5, 5, 0)}", false)
+        assert s.skipped && s.after.tally == hbiy.Tally {}
+    }
+}
+
+test "a call and an edit finished after the split stay on the side they started" {
+    let night = result("1", false).replace("2026-12-01T10:00:00Z", "2026-12-02T00:00:00Z")
+    let split = hbiy.epoch_seconds("2026-12-02T00:00:00Z")
+    let log = std.text.join([tool("1", "Write", "\"file_path\":\"/a\""), night], "\n")
+    let s = hbiy.probe(.Claude, [], hbiy.Window { split }, log, false)
+    assert s.before.tally.calls == 1 && s.after.tally.calls == 0
+    assert s.before.tally.edits == 1 && s.before.touches.len() == 1 && s.after.tally.edits == 0
+}
+
+test "work that succeeded in between makes a rerun deliberate" {
+    let read = "\"file_path\":\"/a\""
+    let r = claude([
+        tool("1", "Read", read), tool("2", "Write", read), result("1", true), result("2", false), tool("3", "Read", read),
+    ])
+    assert r.tally.retries == 0
 }
 
 test "phrases match whole words, both languages and any apostrophe or accent" {

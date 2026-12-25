@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Independent recount of hbiy's structural metrics in plain Python, used as a correctness oracle and
-speed baseline. Prints counts and timings only. Phrase-based metrics are left out: they would need the
+speed baseline. Compressed Codex logs go through the `zstd` command. Prints counts and timings only. Phrase-based metrics are left out: they would need the
 same word lists, and agreeing with yourself proves nothing.
 Usage: python3 bench/oracle.py [--claude DIR] [--codex DIR] [--skip WORD]..."""
-import argparse, collections, datetime, glob, json, os, re, time
+import argparse, collections, contextlib, datetime, json, os, re, subprocess, time
 from concurrent.futures import ProcessPoolExecutor
 
 FRONTIER = ("fable", "opus", "astra", "neon")
@@ -42,8 +42,12 @@ def scan(job):
             if at:
                 touches.add((name, at // 3600))
 
-    with open(path, "rb") as f:
-        for line in f:
+    if path.endswith(".zst"):
+        lines = subprocess.run(["zstd", "-dcq", path], capture_output=True, check=True).stdout.splitlines(keepends=True)
+    else:
+        lines = open(path, "rb")
+    with contextlib.closing(lines) if hasattr(lines, "close") else contextlib.nullcontext():
+        for line in lines:
             n["bytes"] += len(line)
             try:
                 o = json.loads(line)
@@ -53,9 +57,9 @@ def scan(job):
             kind, at = o.get("type"), ts(o)
             p = o.get("payload") or {}
             if codex:
-                cwd = p.get("cwd") if kind in ("session_meta", "turn_context") else None
+                cwd = p.get("cwd") if kind in ("session_meta", "turn_context") else (p.get("item") or {}).get("cwd")
             else:
-                cwd = o.get("cwd") if kind in ("assistant", "user") else None
+                cwd = o.get("cwd")
             if cwd:
                 placed = True
                 if any(s in flat(cwd) for s in skip):
@@ -99,7 +103,7 @@ def scan(job):
     for at, name, fed, out in calls.values():
         n["calls"] += 1
         n["tokens"] += fed + out
-        n["frontier"] += any(s in name for s in FRONTIER)
+        n["frontier"] += any(s in name for s in FRONTIER) or bool(re.fullmatch(r"gpt-[\d.]+", name))
         n["squeaks"] += fed >= 150_000 and out < 200
         if at:
             beats[at // 300] += fed + out
@@ -115,11 +119,14 @@ def main():
     args = args.parse_args()
     skip = [flat(s) for s in args.skip]
     started = time.time()
-    jobs = []
+    jobs, others = [], 0
     for base, codex in ((args.claude, False), (args.codex, True)):
-        for p in glob.glob(base + "/**/*.jsonl", recursive=True, include_hidden=True):
-            if not any(s in flat(p) for s in skip):
-                jobs.append((p, codex, skip))
+        for folder, _, names in os.walk(base):
+            for p in (os.path.join(folder, name) for name in names):
+                if not p.endswith((".jsonl", ".jsonl.zst")):
+                    others += 1
+                elif not any(s in flat(p) for s in skip):
+                    jobs.append((p, codex, skip))
     jobs.sort(key=lambda j: -os.path.getsize(j[0]))
     total, agents, hours, owners = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
     with ProcessPoolExecutor() as pool:
@@ -133,6 +140,7 @@ def main():
                 agents[slot] += 1
                 hours[slot // 12] += tokens
             owners.update(touches)
+    total["others"] = others
     total["peak_agents"] = max(agents.values(), default=0)
     total["peak_hour_tokens"] = max(hours.values(), default=0)
     total["active_days"] = len({s // 288 for s in agents})

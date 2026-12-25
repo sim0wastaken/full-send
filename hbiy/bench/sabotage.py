@@ -17,9 +17,12 @@ CASES = [
     ("path fingerprint in the report", "core/session.blood", "std.num.max(s.part.tally.hottest_file, times)", "e.file", ["test", "core"], RED),
     ("merge forgets a counter", "core/tally.blood", "retries: a.retries + b.retries", "retries: a.retries", ["test", "core"], RED),
     ("skip words ignore the working directory", "core/decode.blood", "d.now.skipped = matches_skip(cwd.as_str()?, d.skip)", "d.now.skipped = false", ["test"], RED),
+    ("compressed logs are ignored", "core/feed.blood", "path.ends_with(\".jsonl\") || is_packed(path)", "path.ends_with(\".jsonl\")", ["test"], RED),
+    ("a script counts as a person", "core/decode.blood", '|| machine_source(p)?', "", ["test", "core"], RED),
+    ("one session is enough to rank a model", "core/models.blood", "&& !row.follow_up.lopsided() ", "", ["test", "core"], RED),
     ("failed edits count", "core/session.blood", "if ok { s.commit(e) }", "s.commit(e)", ["test", "core"], RED),
     ("a harness message answers a claim", "core/session.blood", ".Machine => Verdicts { phase: if claimed { .Claimed } else { .Working }, ..v }", ".Machine => Verdicts { phase: .Working, answered: v.answered + (if claimed { 1 } else { 0 }), ..v }", ["test", "core"], RED),
-    ("old sessions land in the after column", "core/session.blood", "if !s.crossed && s.window.split > s.window.from { s.cross() }", "", ["test", "core"], RED),
+    ("old sessions land in the after column", "core/session.blood", "if !s.crossed && s.window.compares() { s.cross() }", "", ["test", "core"], RED),
     ("thin figures reach the card", "core/copy.blood", "if judge(r).pain(a) is .None { return .None }", "", ["test", "core"], RED),
     ("text overlaps on the card", "core/card.blood", "fit(line, 4, 360)", "6", ["test", "core"], RED),
 ]

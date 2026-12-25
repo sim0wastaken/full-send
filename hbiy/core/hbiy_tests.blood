@@ -329,7 +329,8 @@ pub fn scored(mut t: std.Tape) -> hbiy.Report {
     ]
     for i in 0..r.rows.len() {
         let of = t.pick(200)
-        r.rows[i].follow_up = hbiy.Rate.one(t.pick(of + 1), of)
+        let session = hbiy.Rate.one(t.pick(of + 1), of)
+        for _ in 0..6 { r.rows[i].follow_up = r.rows[i].follow_up.merge(session) }
     }
     r.days = t.pick(40)
     r

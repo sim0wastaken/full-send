@@ -1,9 +1,10 @@
-/// Two pure functions. `hbiy_probe` turns one log into an opaque slice, `hbiy_report` turns all slices
-/// into a page of text and pictures. The page holds the slices, so the module keeps no state and memory
-/// for a log is free again as soon as it's read.
+/// Pure functions for a page. `hbiy_skip` and `hbiy_probe` turn one log into an opaque slice and
+/// `hbiy_report` turns all slices into text and a picture. The page holds the slices, so the module keeps
+/// no state and memory for a log is free again as soon as it's read. Every function returns the length of
+/// its answer, 0 when an argument makes no sense.
 namespace hbiy.wasm
 
-/// Copies `bytes` out. Returns the length needed when `out` is too small, so the caller can retry.
+/// Copies `bytes` out. The caller retries with more room when the length is over `out.len()`.
 priv fn give(bytes: [u8], mut out: [u8]) -> u32 {
     if bytes.len() <= out.len() {
         for i in 0..bytes.len() { out[i] = bytes[i] }
@@ -11,24 +12,57 @@ priv fn give(bytes: [u8], mut out: [u8]) -> u32 {
     bytes.len().to_u32()
 }
 
-/// `source` is 0 for Claude Code and 1 for Codex. `skip` holds one word per line.
-@export("hbiy_probe")
-pub fn hbiy_probe(source: u32, open: u32, skip: [u8], log: [u8], mut out: [u8]) -> u32 {
-    let words: Vec<str> = []
-    for line in (skip.to_str() ?? "").lines() {
-        if hbiy.skip_word(line) is .Some(w) { words.push(w) }
-    }
-    let slice = hbiy.probe(if source == 0 { .Claude } else { .Codex }, words, hbiy.Window {}, log, open != 0)
+priv fn give_slice(s: hbiy.Slice, mut out: [u8]) -> u32 {
     let v: Vec<u8> = []
     let packed = v.into_buf()
-    slice.pack(mut packed)
+    s.pack(mut packed)
     give(packed.view_of(), mut out)
 }
 
+/// One word per line. `.None` when one can't match anything, so a typo never lets a project through.
+priv fn words(skip: [u8]) -> Option<Vec<str>> {
+    let .Ok(text) = try skip.to_str() else { return .None }
+    let out: Vec<str> = []
+    for line in text.lines() {
+        if line.trim().is_empty() { continue }
+        let .Some(w) = hbiy.skip_word(line.trim()) else { return .None }
+        out.push(w)
+    }
+    .Some(out)
+}
+
+/// Seconds since 1970. `split` is 0 unless two stretches are compared, and then `days` is the longest.
+priv fn frame(days: u32, split: u32, now: u32) -> Option<hbiy.Frame> {
+    if split == 0 { return .Some(hbiy.recent(days.to_u64(), now.to_u64())) }
+    hbiy.around(split.to_u64(), days.to_u64(), now.to_u64())
+}
+
+/// Answers with the slice of a skipped log when `path` alone rules it out, so the page never reads it.
+/// 1 means read it.
+@export("hbiy_skip")
+pub fn hbiy_skip(skip: [u8], path: [u8], mut out: [u8]) -> u32 {
+    let .Some(w) = words(skip) else { return 0 }
+    if !hbiy.matches_skip(path, w) { return 1 }
+    let s = hbiy.probe(.Claude, [], hbiy.Window {}, "", false)
+    s.skipped = true
+    give_slice(s, mut out)
+}
+
+/// `source` is 0 for Claude Code and 1 for Codex. `modified` is when the log was last written.
+@export("hbiy_probe")
+pub fn hbiy_probe(source: u32, packed: u32, modified: u32, days: u32, split: u32, now: u32, skip: [u8], log: [u8], mut out: [u8]) -> u32 {
+    let .Some(w) = words(skip) else { return 0 }
+    let .Some(f) = frame(days, split, now) else { return 0 }
+    let open = modified.to_u64() + hbiy.LIVE >= now.to_u64()
+    give_slice(hbiy.probe(if source == 0 { .Claude } else { .Codex }, w, f.window, log, open, packed != 0), mut out)
+}
+
 /// `slices` is a row of slices, each after its length as four little-endian bytes. The result is three
-/// texts, each before a zero byte: the card, the report and the fixes. Empty when a slice is damaged.
+/// texts, each before a zero byte: the card, the report and the fixes, which are empty for a comparison.
+/// `others` counts files the page was given that aren't logs.
 @export("hbiy_report")
-pub fn hbiy_report(slices: [u8], elapsed_ms: u32, mut out: [u8]) -> u32 {
+pub fn hbiy_report(days: u32, split: u32, now: u32, elapsed_ms: u32, others: u32, slices: [u8], mut out: [u8]) -> u32 {
+    let .Some(f) = frame(days, split, now) else { return 0 }
     try {
         let all: Vec<hbiy.Slice> = []
         let at: u64 = 0
@@ -43,8 +77,13 @@ pub fn hbiy_report(slices: [u8], elapsed_ms: u32, mut out: [u8]) -> u32 {
             all.push(s)
             at += n
         }
-        let found = hbiy.gather(all, hbiy.Coverage { workers: 1, elapsed_ms: elapsed_ms.to_u64() }, 0).after
-        let page = "${hbiy.card(found).svg()}\0${hbiy.terminal(found, false)}${hbiy.models(found, false)}\0${hbiy.fixes(found)}\0"
+        if at != slices.len() { return 0 }
+        let found = hbiy.gather(all, hbiy.Coverage { elapsed_ms: elapsed_ms.to_u64(), others: others.to_u64() }, f.days)
+        let page = if f.window.compares() {
+            "${hbiy.delta_card(found).svg()}\0${hbiy.diff(found, false)}\0\0"
+        } else {
+            "${hbiy.card(found.after).svg()}\0${hbiy.terminal(found.after, false)}${hbiy.models(found.after, false)}\0${hbiy.fixes(found.after)}\0"
+        }
         give(page, mut out)
     } catch { _ => 0 }
 }

@@ -5,5 +5,5 @@ Package {
     version: "0.1.0"
     caps: []
     deps: [Dep { name: "hbiy" }]
-    ffi: Ffi { symbols: ["hbiy_probe", "hbiy_report"] }
+    ffi: Ffi { symbols: ["hbiy_skip", "hbiy_probe", "hbiy_report"] }
 }

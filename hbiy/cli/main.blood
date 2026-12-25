@@ -5,7 +5,7 @@ namespace hbiy.cli
 pub enum Stop { NoRepo, NoRules, TooSoon }
 
 /// Scans both sources and folds every file into the reports.
-pub fn examine(o: Options, f: Frame, now: u64) -> hbiy.Findings needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn examine(o: Options, f: hbiy.Frame, now: u64) -> hbiy.Findings needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let started = std.perf.now_ns()
     let files: Vec<LogFile> = []
     let cover = hbiy.Coverage { workers: std.tasks.Tasks.width() }
@@ -21,17 +21,20 @@ pub fn examine(o: Options, f: Frame, now: u64) -> hbiy.Findings needs { std.sys.
     found
 }
 
-priv fn frame(o: Options, now: u64) -> Frame needs { std.sys.Fs } fails { Stop } {
+priv fn frame(o: Options, now: u64) -> hbiy.Frame needs { std.sys.Fs } fails { Stop } {
     let split = match o.compare {
-        .No => return recent(o.days, now),
-        .Days { days } => return around(now.saturating_sub(days * DAY), days, now) ?? recent(days, now),
+        .No => return hbiy.recent(o.days, now),
+        .Days { days } => {
+            let n = if o.days == 0 { days } else { std.num.min(days, o.days) }
+            return hbiy.around(now.saturating_sub(n * hbiy.DAY), n, now) ?? hbiy.recent(n, now)
+        },
         .Date { at } => at,
         .Rules { dir } => {
             let changed = try { rules_changed(dir)? } catch { _ => fail .NoRepo }
             changed ?? fail .NoRules
         },
     }
-    let .Some(f) = around(split, o.days, now) else { fail .TooSoon }
+    let .Some(f) = hbiy.around(split, o.days, now) else { fail .TooSoon }
     f
 }
 

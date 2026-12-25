@@ -2,11 +2,11 @@
 /// here and nothing about which model is better.
 namespace hbiy
 
-/// Families with enough answered claims to show a follow-up rate, most follow-ups first.
+/// Families with enough answered claims, from enough sessions, to rank by follow-up rate. Worst first.
 pub fn followed(r: Report) -> Vec<Row> {
     let out: Vec<Row> = []
     for row in r.rows {
-        if !row.follow_up.thin() && !(row.family is .Other) { out.push(row) }
+        if !row.follow_up.thin() && !row.follow_up.lopsided() && !(row.family is .Other) { out.push(row) }
     }
     out.sort_by { a, b => ppm(b.follow_up).cmp(ppm(a.follow_up)) }
     out
@@ -61,7 +61,7 @@ pub fn models(r: Report, color: bool) -> str {
     let ranked = followed(r)
     out.push("\n")
     if ranked.len() < 2 {
-        out.push("  Fewer than two families have $ENOUGH answered \"done\" claims, so there is no ranking.\n")
+        out.push("  Fewer than two families have $ENOUGH answered \"done\" claims from enough sessions, so there is no ranking.\n")
     } else if separated(ranked) {
         out.push("  ${ranked[0].family.label()} needed a follow-up more often than ${ranked[ranked.len() - 1].family.label()} here. You may also hand them different work.\n")
     } else {

@@ -44,10 +44,12 @@ pub fn Rate.thin(r: Rate) -> bool { r.of < ENOUGH }
 pub struct Interval { pub low: f64, pub mid: f64, pub high: f64 }
 
 /// How many independent observations the sample is worth: the binomial variance over the variance
-/// between sessions (the linearised ratio estimator), never more than the raw count.
+/// between sessions (the linearised ratio estimator), never more than the raw count. One session, or a
+/// share of exactly nothing or everything, shows no variance to measure, so sessions count instead.
 priv fn Rate.worth(r: Rate, p: f64) -> f64 {
     let n = r.of.to_f64()
-    if r.units < 2 || r.hits == 0 || r.hits >= r.of { return n }
+    if r.units == 0 { return n }
+    if r.units < 2 || r.hits == 0 || r.hits >= r.of { return std.f64.min(n, r.voices()) }
     let k = r.units.to_f64()
     let spread = r.hits_hits.to_f64() - 2.0 * p * r.hits_of.to_f64() + p * p * r.of_of.to_f64()
     if spread <= 0.0 { return n }
@@ -75,14 +77,14 @@ pub fn Rate.interval(r: Rate) -> Interval {
 @derive(Copy, Eq, Show)
 pub enum Shift { Better, Worse, Unclear, Thin }
 
-/// Sessions needed on each side before a difference counts, weighing sessions by their size.
+/// Sessions needed before a share is ranked or compared, weighing sessions by their size.
 const VOICES: f64 = 5.0
 
-/// One session holds so much of the sample that it speaks for itself.
-priv fn Rate.lopsided(r: Rate) -> bool {
-    let n = r.of.to_f64()
-    r.units > 0 && n * n / r.of_of.to_f64() < VOICES
-}
+/// The number of equally large sessions that would weigh the same as these.
+priv fn Rate.voices(r: Rate) -> f64 { r.of.to_f64() * r.of.to_f64() / r.of_of.to_f64() }
+
+/// So few sessions hold most of the sample that it speaks for them alone.
+pub fn Rate.lopsided(r: Rate) -> bool { r.units > 0 && r.voices() < VOICES }
 
 /// Compares two shares with Newcombe's interval for a difference. Only an interval that excludes zero is
 /// called a change.

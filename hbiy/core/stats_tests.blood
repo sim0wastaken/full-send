@@ -114,6 +114,25 @@ test "the model table hides thin rows and only ranks what is separated" {
     assert !hbiy.separated(hbiy.followed(r))
 }
 
+test "one long session per family is an anecdote, not a ranking" {
+    let r = hbiy.gather([], hbiy.Coverage {}, 0).after
+    r.rows[hbiy.Family.Opus.index()].follow_up = hbiy.Rate.one(100, 100)
+    r.rows[hbiy.Family.Sonnet.index()].follow_up = hbiy.Rate.one(0, 100)
+    assert hbiy.followed(r).is_empty() && hbiy.models(r, false).contains("there is no ranking")
+    let i = hbiy.Rate.one(100, 100).interval()
+    assert i.high - i.low > 0.5
+}
+
+test "a hundred clashes on one day are one observation" {
+    let beats: Vec<hbiy.Beat> = []
+    let touches: Vec<hbiy.Touch> = []
+    for file in 0..100 {
+        for agent in 0..2 { touches.push(hbiy.Touch { file, hour: 30, agent }) }
+    }
+    let c = hbiy.crowd_of(mut beats, mut touches)
+    assert c.collisions == 100 && c.clashes.hits == 100 && c.clashes.units == 1 && c.clashes.lopsided()
+}
+
 test "the adjusted failure rate removes the difference that comes from the tools alone" {
     let r = hbiy.gather([], hbiy.Coverage {}, 0).after
     let a = hbiy.Row { family: .Opus, outcomes: hbiy.ByWork { shell: 900, look: 100 }, fails: hbiy.ByWork { shell: 90, look: 1 } }

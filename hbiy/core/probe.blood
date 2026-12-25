@@ -73,16 +73,10 @@ pub fn Probe.finish(move p: Probe, open: bool) -> Slice {
 }
 
 /// A whole log held in memory.
-pub fn probe(source: Source, skip: Vec<str>, window: Window, log: [u8], open: bool) -> Slice {
-    let p = Probe.new(source, skip, window)
-    p.slice.bytes = log.len()
-    let from: u64 = 0
-    while from < log.len() && !p.done() {
-        let nl = std.bytes.find_byte(log, from, log.len(), '\n')
-        p.line(log[from..nl])
-        from = nl + 1
-    }
-    p.finish(open)
+pub fn probe(source: Source, skip: Vec<str>, window: Window, log: [u8], open: bool, packed: bool = false) -> Slice {
+    let f = Feed.new(Probe.new(source, skip, window), packed)
+    let read = try f.push(log)
+    f.finish(open, read.is_err())
 }
 
 /// `before` is empty unless the window was split.
@@ -121,7 +115,7 @@ priv fn side(slices: Vec<Slice>, coverage: Coverage, days: u64, before: bool) ->
         }
     }
     r.crowd = crowd_of(mut beats, mut touches)
-    r.rates[3] = Rate { hits: r.crowd.collisions, of: r.crowd.file_hours }
+    r.rates[3] = r.crowd.clashes
     r
 }
 

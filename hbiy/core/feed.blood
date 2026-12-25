@@ -1,0 +1,86 @@
+/// Bytes to lines. Takes a log in pieces of any size, plain or zstd, and holds at most one unfinished line.
+namespace hbiy
+
+/// Longer lines are base64 attachments. They are counted as bad instead of held.
+pub const MAX_LINE: u64 = 67_108_864
+/// Compressed bytes unpacked at a time.
+const GULP: u64 = 65_536
+
+pub struct Feed {
+    pub probe: Probe
+    priv packed: bool
+    priv unpack: std.compress.zstd.Decoder
+    priv rest: std.bytes.Bytes
+    priv dropping: bool
+    priv max_line: u64
+}
+
+/// Codex compresses the logs of older sessions in place.
+pub fn is_log(path: str) -> bool { path.ends_with(".jsonl") || is_packed(path) }
+
+pub fn is_packed(path: str) -> bool { path.ends_with(".jsonl.zst") }
+
+pub fn Feed.new(move probe: Probe, packed: bool, max_line: u64 = MAX_LINE) -> Feed {
+    let options = std.compress.zstd.DecodeOptions { max_out: std.u64.MAX }
+    Feed {
+        probe, packed, unpack: std.compress.zstd.Decoder.with_options(options),
+        rest: std.bytes.Bytes.with_capacity(0), dropping: false, max_line,
+    }
+}
+
+pub fn Feed.push(mut f: Feed, chunk: [u8]) fails { std.compress.zstd.Error } {
+    if !f.packed {
+        f.text(chunk)
+        return
+    }
+    let from: u64 = 0
+    while from < chunk.len() && !f.probe.done() {
+        let to = std.num.min(from + GULP, chunk.len())
+        let text: Vec<u8> = []
+        f.unpack.push(chunk[from..to], mut text)?
+        f.text(text)
+        from = to
+    }
+}
+
+priv fn Feed.text(mut f: Feed, chunk: [u8]) {
+    f.probe.slice.bytes += chunk.len()
+    let from: u64 = 0
+    while from < chunk.len() && !f.probe.done() {
+        let nl = std.bytes.find_byte(chunk, from, chunk.len(), '\n')
+        let ended = nl < chunk.len()
+        let piece = chunk[from..nl]
+        if !f.dropping {
+            if f.rest.len() + piece.len() > f.max_line {
+                f.probe.oversized()
+                f.rest.clear()
+                f.dropping = true
+            } else if ended && f.rest.is_empty() {
+                f.probe.line(piece)
+            } else {
+                f.rest.push_bytes(piece)
+                if ended {
+                    f.probe.line(f.rest.view_of())
+                    f.rest.clear()
+                }
+            }
+        }
+        if ended { f.dropping = false }
+        from = nl + 1
+    }
+}
+
+/// `open` means the log may still grow. `broken` means it couldn't be read to its end.
+pub fn Feed.finish(move f: Feed, open: bool, broken: bool) -> Slice {
+    let whole = !broken
+    if f.packed && whole && !f.probe.done() {
+        let text: Vec<u8> = []
+        whole = (try f.unpack.finish_reuse(mut text)).is_ok()
+        f.text(text)
+    }
+    // A live session can end mid-line; a complete last record without a newline still counts.
+    if !f.rest.is_empty() && !f.dropping && !f.probe.done() { f.probe.line(f.rest.view_of()) }
+    let slice = f.probe.finish(open || !whole)
+    slice.unreadable = !whole
+    slice
+}

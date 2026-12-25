@@ -1,4 +1,4 @@
-/// Flags, and the stretch of time they ask for.
+/// Flags.
 namespace hbiy.cli
 
 pub const USAGE: str = """
@@ -87,24 +87,4 @@ pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
         }
     }
     o
-}
-
-pub const DAY: u64 = 86_400
-const STRETCH: u64 = 14
-
-/// A stretch of time and its length in days, 0 for everything.
-@derive(Copy)
-pub struct Frame { pub window: hbiy.Window, pub days: u64 }
-
-pub fn recent(days: u64, now: u64) -> Frame {
-    let from = if days == 0 { 0 } else { now.saturating_sub(days * DAY) }
-    Frame { window: hbiy.Window { from, split: from }, days }
-}
-
-/// Equal whole days on both sides of `split`, no longer than `longest`. `.None` when less than a day has
-/// passed since.
-pub fn around(split: u64, longest: u64, now: u64) -> Option<Frame> {
-    let days = std.num.min(now.saturating_sub(split) / DAY, if longest == 0 { STRETCH } else { longest })
-    if days == 0 || split < days * DAY { return .None }
-    .Some(Frame { window: hbiy.Window { from: split - days * DAY, split, to: split + days * DAY }, days })
 }
