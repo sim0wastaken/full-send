@@ -86,7 +86,7 @@ for (let id = 0; id < Number(sessions); id++) {
   const packed = id % 3 === 2
   const lines = (id % 3 === 0 ? claude : codex)(id, start)
   const text = lines.map((line) => `${JSON.stringify(line)}\n`).join('')
-  const path = join(out, id % 3 === 0 ? `claude/-work-shop/${id}.jsonl` : `codex/2026/rollout-${id}.jsonl${packed ? '.zst' : ''}`)
+  const path = join(out, id % 3 === 0 ? `claude/-work-shop/${String(id).padStart(36, '0')}.jsonl` : `codex/2026/rollout-2026-12-01T00-00-00-${id}.jsonl${packed ? '.zst' : ''}`)
   writeFileSync(path, packed ? zstdCompressSync(text) : text)
   utimesSync(path, NOW, start + 3 * 3600)
 }

@@ -68,7 +68,7 @@ pub fn terminal(r: Report, color: bool) -> str {
         for line in a.evidence(r) { out.push("  $line\n") }
     }
     if t.usage.processed() > 0 && v.score is .Some(_) {
-        out.push("\n  ${c.bold}Where tokens leaked${c.off} ${c.dim}(each call counted once, a ceiling on what you could save)${c.off}\n")
+        out.push("\n  ${c.bold}Where tokens leaked${c.off} ${c.dim}(each call counted once; a ceiling in tokens, not money)${c.off}\n")
         for w in waste(t) {
             let (name, tokens) = w
             out.push("  ${left(percent(tokens, t.usage.processed()), 6)}  ${pad(name, 34)}${left(short(tokens), 7)}\n")
@@ -136,6 +136,6 @@ pub fn fixes(r: Report) -> str {
         out.push("```\n\n${a.target(r)}\n")
     }
     if !any { out.push("\nNothing crossed the threshold. Leave your rules alone.\n") }
-    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Rule change date\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the number did not move, delete the rule. Dead rules only add context tax.\n")
+    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Rule change date\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the habit got worse, rewrite or remove the rule. If it is too close to call, give it more time or more sessions. If it got better, keep it.\n")
     out
 }

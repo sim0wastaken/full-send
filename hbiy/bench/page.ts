@@ -43,10 +43,12 @@ try {
       await tab.fill('#since', new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10))
       await tab.locator('#since').blur()
       await tab.waitForSelector('body[data-state="compared"]', { timeout: 30_000 })
+      // The date stays valid here, so the message has to blame the skip word.
       await tab.fill('#skip', '--')
       await tab.locator('#skip').blur()
       await tab.waitForSelector('body[data-state="idle"]', { timeout: 30_000 })
       assert.match(await tab.getAttribute('#card', 'src'), /^data:/, `${name}: a refused input left the old card up`)
+      assert.match(await tab.textContent('#status'), /skip word/, `${name}: the wrong field was blamed`)
       await tab.fill('#skip', 'shop')
       await tab.fill('#since', '')
       await tab.locator('#skip').blur()

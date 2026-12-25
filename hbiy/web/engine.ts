@@ -41,16 +41,19 @@ export class Engine {
     return slice.length === 1 ? null : slice
   }
 
-  /** `fill` writes the log straight into the module's memory, so a log is never held twice. */
-  async probe(log: Log, frame: Frame, words: Bytes, size: number, fill: (into: (offset: number) => Bytes) => Promise<void>): Promise<Bytes> {
+  /**
+   * `fill` writes the log straight into the module's memory, so a log is never held twice, and answers with
+   * how much it wrote: a live log can change size between being listed and being read.
+   */
+  async probe(log: Log, frame: Frame, words: Bytes, path: Bytes, size: number, fill: (into: (offset: number) => Bytes) => Promise<number>): Promise<Bytes> {
     const { blood_alloc, blood_free, memory, hbiy_probe } = this.#wasm
     const room = Math.max(size, 1)
     const at = blood_alloc(room, 16) >>> 0
     if (at === 0) throw new Error('out of memory')
     try {
-      await fill((offset) => new Uint8Array(memory.buffer, at + offset, size - offset))
+      const filled = await fill((offset) => new Uint8Array(memory.buffer, at + offset, size - offset))
       const head = [Number(log.codex), Number(log.packed), log.modified, frame.days, frame.split, frame.now]
-      return this.#hold([words], (skip) => this.#answer((out, space) => hbiy_probe(...head, ...skip, at, size, out, space)))
+      return this.#hold([words, path], (texts) => this.#answer((out, space) => hbiy_probe(...head, ...texts, at, filled, out, space)))
     } finally {
       blood_free(at, room)
     }

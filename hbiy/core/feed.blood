@@ -20,6 +20,19 @@ pub fn is_log(path: str) -> bool { path.ends_with(".jsonl") || is_packed(path) }
 
 pub fn is_packed(path: str) -> bool { path.ends_with(".jsonl.zst") }
 
+/// The shortest file name either tool builds around an id. `journal` is shorter and every workflow has one.
+const NAMED: u64 = 16
+
+/// Fingerprint of the session a log holds, the same for a compressed, archived or aliased copy. Both tools
+/// put the session's id in the file name; a short name needs its folder to mean anything.
+pub fn session_of(path: str) -> u64 {
+    let parts: Vec<str> = []
+    for p in path.split("/") { parts.push("$p") }
+    let n = parts.len()
+    let name = parts[n - 1].replace(".jsonl.zst", "").replace(".jsonl", "")
+    std.hash.wyhash(if name.len() >= NAMED || n == 1 { name } else { "${parts[n - 2]}/$name" }, 0)
+}
+
 pub fn Feed.new(move probe: Probe, packed: bool, max_line: u64 = MAX_LINE) -> Feed {
     let options = std.compress.zstd.DecodeOptions { max_out: std.u64.MAX }
     Feed {

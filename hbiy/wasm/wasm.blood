@@ -37,6 +37,11 @@ priv fn frame(days: u32, split: u32, now: u32) -> Option<hbiy.Frame> {
     hbiy.around(split.to_u64(), days.to_u64(), now.to_u64())
 }
 
+priv fn identity(path: [u8]) -> u64 {
+    let .Ok(text) = try path.to_str() else { return 0 }
+    hbiy.session_of(text)
+}
+
 /// Answers with the slice of a skipped log when `path` alone rules it out, so the page never reads it.
 /// 1 means read it.
 @export("hbiy_skip")
@@ -45,16 +50,19 @@ pub fn hbiy_skip(skip: [u8], path: [u8], mut out: [u8]) -> u32 {
     if !hbiy.matches_skip(path, w) { return 1 }
     let s = hbiy.probe(.Claude, [], hbiy.Window {}, "", false)
     s.skipped = true
+    s.session = identity(path)
     give_slice(s, mut out)
 }
 
 /// `source` is 0 for Claude Code and 1 for Codex. `modified` is when the log was last written.
 @export("hbiy_probe")
-pub fn hbiy_probe(source: u32, packed: u32, modified: u32, days: u32, split: u32, now: u32, skip: [u8], log: [u8], mut out: [u8]) -> u32 {
+pub fn hbiy_probe(source: u32, packed: u32, modified: u32, days: u32, split: u32, now: u32, skip: [u8], path: [u8], log: [u8], mut out: [u8]) -> u32 {
     let .Some(w) = words(skip) else { return 0 }
     let .Some(f) = frame(days, split, now) else { return 0 }
     let open = modified.to_u64() + hbiy.LIVE >= now.to_u64()
-    give_slice(hbiy.probe(if source == 0 { .Claude } else { .Codex }, w, f.window, log, open, packed != 0), mut out)
+    let s = hbiy.probe(if source == 0 { .Claude } else { .Codex }, w, f.window, log, open, packed != 0)
+    s.session = identity(path)
+    give_slice(s, mut out)
 }
 
 /// `slices` is a row of slices, each after its length as four little-endian bytes. The result is three

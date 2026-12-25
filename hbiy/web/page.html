@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{{POLICY}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <meta name="referrer" content="no-referrer">
 <title>How bad is yours?</title>
-<meta name="description" content="Your agents kept receipts on every premature 'done'. Drop in your Claude Code and Codex logs for a habit score, a card, and rules for AGENTS.md. Runs offline.">
+<meta name="description" content="Drop in your Claude Code and Codex logs to see where your agents waste time. Get a habit card, rules for AGENTS.md, and a before-and-after check. Runs offline; nothing is uploaded.">
 <meta property="og:title" content="How bad is yours?">
-<meta property="og:description" content="Your agents kept receipts on every premature 'done'. Drop in your Claude Code and Codex logs for a habit score, a card, and rules for AGENTS.md. Runs offline.">
+<meta property="og:description" content="Drop in your Claude Code and Codex logs to see where your agents waste time. Get a habit card, rules for AGENTS.md, and a before-and-after check. Runs offline; nothing is uploaded.">
 <meta property="og:image" content="https://sim0wastaken.github.io/full-send/card.png">
 <meta property="og:url" content="https://sim0wastaken.github.io/full-send/">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,7 +20,7 @@
 <main>
   <header>
     <h1>How bad is yours?</h1>
-    <p>Your agents kept receipts on every time they said “done” and you asked what was left. Drop your logs in, get a score and a card, and take home the rules for <code>AGENTS.md</code>.</p>
+    <p>Drop in your Claude Code and Codex logs and see where your agents waste your time. You get a scorecard, rules for <code>AGENTS.md</code>, and a before-and-after check, with zero bytes uploaded.</p>
   </header>
 
   <section class="ask" aria-label="Your logs">
@@ -31,7 +31,8 @@
     <div class="pick">
       <label class="button">Pick Codex folder<input id="pick-codex" type="file" webkitdirectory multiple></label>
       <p><code>~/.codex/sessions</code> <button id="copy-codex" class="quiet">Copy path</button></p>
-      <p><small>Archived chats live in <code>~/.codex/archived_sessions</code>. Pick it with the same button; picks add up.</small></p>
+      <p><code>~/.codex/archived_sessions</code> <button id="copy-archive" class="quiet">Copy path</button></p>
+      <p><small>Two folders, same button. Picks add up; each session counts once.</small></p>
     </div>
     <div class="how">
       <p>Those folders are hidden. On a Mac, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> in the picker and paste the path, or drag them onto this page.</p>
@@ -48,7 +49,7 @@
 
   <section class="verdict" aria-labelledby="verdict">
     <h2 id="verdict" tabindex="-1"><span class="mine">This one is mine</span><span class="yours">This one is yours</span></h2>
-    <img id="card" src="{{CARD}}" width="1200" height="675" alt="Example card: pain 32 out of 100, grade C, Percussive maintenance. 4,706 agents, 41.3B tokens.">
+    <img id="card" src="{{CARD}}" width="1200" height="675" alt="Example card: pain 32 out of 100, higher is worse, grade C, Percussive maintenance. Hit it again. Maybe this time it compiles. A pixel-art yeti chases a skier down a slope above five habit bars: Thrash 37, Context tax 37, Overqualified 34, Fleet pileup 17, Premature victory 14. 4,706 agents, 113 at once, 41.3B tokens.">
     <div class="yours actions">
       <button id="copy-card">Copy card</button>
       <button id="save-card">Save PNG</button>

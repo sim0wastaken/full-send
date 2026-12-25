@@ -47,7 +47,10 @@ for (const root of [claude, codex]) {
     const log = readFileSync(path)
     bytes += log.length
     const about = { codex: root === codex, packed, modified: Math.floor(statSync(path).mtimeMs / 1000) }
-    slices.push(await engine.probe(about, frame, words, log.length, async (into) => into(0).set(log)))
+    slices.push(await engine.probe(about, frame, words, utf8.encode(path), log.length, async (into) => {
+      into(0).set(log)
+      return log.length
+    }))
   }
 }
 const { card, fixes } = engine.report(slices, frame, 0, 0)

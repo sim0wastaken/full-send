@@ -11,7 +11,7 @@ pub fn examine(o: Options, f: hbiy.Frame, now: u64) -> hbiy.Findings needs { std
     let cover = hbiy.Coverage { workers: std.tasks.Tasks.width() }
     for root in o.claude { discover(root, .Claude, o.skip, mut files, mut cover)? }
     for root in o.codex { discover(root, .Codex, o.skip, mut files, mut cover)? }
-    // Largest first, so no worker ends on a giant. Overlapping folders list a file twice.
+    // Largest first, so no worker ends on a giant.
     files.sort_by { a, b => a.path.cmp(b.path) }
     files.dedup_by { a, b => a.path == b.path }
     files.sort_by { a, b => b.size.cmp(a.size) }

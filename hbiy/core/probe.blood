@@ -4,6 +4,8 @@ namespace hbiy
 /// What one file contributes.
 @derive(bind.Pack)
 pub struct Slice {
+    /// From `session_of`, so copies of one log count once.
+    pub session: u64
     pub bytes: u64
     pub lines: u64
     pub used: u64
@@ -28,7 +30,7 @@ pub fn Probe.new(source: Source, skip: Vec<str>, window: Window) -> Probe {
         session: Session.new(window),
         events: [],
         slice: Slice {
-            bytes: 0, lines: 0, used: 0, bad: 0, skipped: false, unplaced: false, unreadable: false,
+            session: 0, bytes: 0, lines: 0, used: 0, bad: 0, skipped: false, unplaced: false, unreadable: false,
             before: Part.new(), after: Part.new(),
         },
     }
@@ -83,9 +85,30 @@ pub fn probe(source: Source, skip: Vec<str>, window: Window, log: [u8], open: bo
 @derive(Copy, Eq, Show)
 pub struct Findings { pub before: Report, pub after: Report }
 
+/// Where to find one slice per session: the longest copy, or a skipped one if any copy was skipped, because
+/// a shorter path can hide the project the user left out. Session 0 is unknown and never a copy.
+priv fn distinct(slices: Vec<Slice>) -> Vec<u64> {
+    let seen: Map<u64, u64> = Map.new()
+    let out: Vec<u64> = []
+    for i in 0..slices.len() {
+        let id = slices[i].session
+        let known: Option<u64> = if id == 0 { .None } else { seen.lookup(id) }
+        if known is .Some(at) {
+            let old = slices[out[at]]
+            if !old.skipped && (slices[i].skipped || slices[i].lines > old.lines) { out[at] = i }
+        } else {
+            seen.insert(id, out.len())
+            out.push(i)
+        }
+    }
+    out
+}
+
 pub fn gather(slices: Vec<Slice>, cover: Coverage, days: u64) -> Findings {
     let c = cover
-    for s in slices {
+    let kept = distinct(slices)
+    for i in kept {
+        let s = slices[i]
         if s.skipped { c.skipped += 1 }
         if s.unplaced { c.unplaced += 1 }
         if s.skipped || s.unplaced { continue }
@@ -97,17 +120,17 @@ pub fn gather(slices: Vec<Slice>, cover: Coverage, days: u64) -> Findings {
         if s.unreadable { c.unreadable += 1 }
         if s.lines > 0 && s.used == 0 { c.mute += 1 }
     }
-    Findings { before: side(slices, c, days, true), after: side(slices, c, days, false) }
+    Findings { before: side(slices, kept, c, days, true), after: side(slices, kept, c, days, false) }
 }
 
-priv fn side(slices: Vec<Slice>, coverage: Coverage, days: u64, before: bool) -> Report {
+priv fn side(slices: Vec<Slice>, kept: Vec<u64>, coverage: Coverage, days: u64, before: bool) -> Report {
     let r = Report {
         coverage, days, tally: Tally {}, crowd: Crowd {}, rates: [Rate {}; 5], rows: [Row {}; 16],
     }
     for i in 0..FAMILIES.len() { r.rows[i] = Row { family: FAMILIES[i] } }
     let beats: Vec<Beat> = []
     let touches: Vec<Touch> = []
-    for agent in 0..slices.len() {
+    for agent in kept {
         if before {
             fold(mut r, slices[agent].before, agent, mut beats, mut touches)
         } else {

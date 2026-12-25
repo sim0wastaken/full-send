@@ -3,7 +3,8 @@ import { Engine, type Frame, type Log, Refused, type Report } from './engine.ts'
 const COPY = {
   none: 'No logs found in that folder. Pick a folder containing .jsonl or .jsonl.zst files.',
   reading: (done: string, all: string) => `Reading ${done} of ${all}`,
-  read: (seconds: string) => `Read in ${seconds} s, locally in this tab.`,
+  read: (claude: number, codex: number, seconds: string) => `${claude} Claude and ${codex} Codex logs read in ${seconds} s, locally in this tab.`,
+  cantDrop: "This browser won't open dropped folders on a saved page. Use the buttons.",
   missed: (n: number) => ` ${n} ${n === 1 ? 'log' : 'logs'} couldn't be read and ${n === 1 ? "isn't" : "aren't"} counted.`,
   badSkip: 'Each skip word needs at least one letter or digit.',
   tooSoon: 'Pick a date at least one day ago.',
@@ -25,14 +26,18 @@ async function answer(engine: Engine, { log, size, path, about, frame, words }: 
   try {
     const skipped = engine.skip(skip, utf8.encode(path))
     if (skipped) return { slice: skipped }
-    const slice = await engine.probe(about, frame, skip, size, async (into) => {
+    const slice = await engine.probe(about, frame, skip, utf8.encode(path), size, async (into) => {
       const reader = new Response(log).body?.getReader()
-      for (let at = 0; reader; ) {
+      let at = 0
+      while (reader && at < size) {
         const { done, value } = await reader.read()
-        if (done) return
-        into(at).set(value)
-        at += value.length
+        if (done) break
+        const part = value.subarray(0, size - at)
+        into(at).set(part)
+        at += part.length
       }
+      void reader?.cancel()
+      return at
     })
     return { slice }
   } catch (e) {
@@ -70,6 +75,13 @@ function page(source: string): void {
   const others = new Set<string>()
   const script = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
   const unreadable = new Set<string>()
+  /** What each log said under the current options, so another folder doesn't mean reading the first again. */
+  const known = new Map<string, { file: File; slice: Uint8Array<ArrayBuffer> }>()
+  /** How long reading everything in `known` took, across picks. */
+  let spent = 0
+  let asked = ''
+  let now = 0
+  let copies = false
   let crew: Worker[] = []
   let run = 0
   let picture = new Blob()
@@ -83,16 +95,16 @@ function page(source: string): void {
   })()
 
   /**
-   * A session seen again replaces the first look at it, however it was picked: a Codex log's name is its
-   * own, a Claude one needs its folder. A drop has no source, so names decide.
+   * Every path to a log is kept: the engine counts a session once, and one path can show a project the
+   * user leaves out that another hides. A drop has no source, so names decide.
    */
   function add(files: Found[], source?: Source): void {
     for (const { file, path } of files) {
       const packed = file.name.endsWith('.jsonl.zst')
       const codex = source === 'codex' || file.name.startsWith('rollout-')
-      const key = codex ? file.name : path.split('/').slice(-2).join('/')
-      if (!packed && !file.name.endsWith('.jsonl')) others.add(path.replace(/^\//, ''))
-      else jobs.set(key, { file, path, packed, codex, modified: Math.floor(file.lastModified / 1000) })
+      const key = path.replace(/^\//, '')
+      if (!packed && !file.name.endsWith('.jsonl')) others.add(key)
+      else jobs.set(key, { file, path: key, packed, codex, modified: Math.floor(file.lastModified / 1000) })
     }
     if (jobs.size === 0) status.textContent = COPY.none
     else void judge()
@@ -103,18 +115,34 @@ function page(source: string): void {
     for (const w of crew) w.terminate()
     crew = []
     document.body.dataset.state = 'reading'
-    const started = performance.now()
+    let lap = performance.now()
+    const clock = () => {
+      const at = performance.now()
+      spent += at - lap
+      lap = at
+    }
     const split = since.value ? Date.parse(since.value) / 1000 : 0
-    const frame: Frame = { days: 0, split, now: Math.floor(Date.now() / 1000) }
     const words = skip.value.split(',').join('\n')
+    if (asked !== `${split} ${words}`) {
+      asked = `${split} ${words}`
+      now = Math.floor(Date.now() / 1000)
+      known.clear()
+      spent = 0
+    }
+    const frame: Frame = { days: 0, split, now }
     const wasm = await module
     if (run !== mine) return
-    const all = [...jobs.values()].sort((a, b) => b.file.size - a.file.size)
+    try {
+      new Engine(wasm).skip(utf8.encode(words), utf8.encode(''))
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e
+      return refuse(COPY.badSkip)
+    }
+    const all = [...jobs.values()].filter((j) => known.get(j.path)?.file !== j.file).sort((a, b) => b.file.size - a.file.size)
     const size = all.reduce((n, j) => n + j.file.size, 0)
     // One worker takes the giants in turn, so memory holds one of them at a time.
     const giants = all.filter((j) => j.file.size >= BIG)
     const queue = all.filter((j) => j.file.size < BIG)
-    const slices: Uint8Array<ArrayBuffer>[] = []
     let done = 0
     let missed = unreadable.size
 
@@ -132,8 +160,7 @@ function page(source: string): void {
           }
           const { file, path, codex, packed, modified } = job
           try {
-            // Safari won't let a worker open files for a page that was itself opened from disk.
-            const log = location.protocol === 'file:' ? await file.arrayBuffer() : file
+            const log = copies ? await file.arrayBuffer() : file
             const ask: Ask = { log, size: file.size, path, about: { codex, packed, modified }, frame, words }
             w.postMessage(ask, log instanceof ArrayBuffer ? [log] : [])
           } catch {
@@ -142,9 +169,19 @@ function page(source: string): void {
         }
         const settle = (a: Answer) => {
           if ('refused' in a) return resolve(false)
-          if ('slice' in a) slices.push(a.slice)
-          else missed++
+          if ('missed' in a && !copies && location.protocol === 'file:' && job) {
+            // Safari won't let a worker open files for a page that was itself opened from disk.
+            copies = true
+            queue.push(job)
+            return void next()
+          }
+          if ('slice' in a && job) known.set(job.path, { file: job.file, slice: a.slice })
+          else {
+            missed++
+            if (job) known.delete(job.path)
+          }
           done += job?.file.size ?? 0
+          clock()
           status.textContent = COPY.reading(bytes(done), bytes(size))
           void next()
         }
@@ -156,18 +193,21 @@ function page(source: string): void {
     })
     if (run !== mine) return
     for (const w of workers) w.terminate()
-    if (!finished) {
-      Object.assign(card, example)
-      document.body.dataset.state = 'idle'
-      status.textContent = split ? COPY.tooSoon : COPY.badSkip
-      return
-    }
-    const ms = Math.round(performance.now() - started)
-    const report = new Engine(wasm).report(slices, frame, ms, others.size)
+    if (!finished) return refuse(COPY.tooSoon)
+    clock()
+    const ms = Math.round(spent)
+    const report = new Engine(wasm).report([...known.values()].map((k) => k.slice), frame, ms, others.size)
     const painted = await paint(report.card)
     if (run !== mine) return
     show(report, painted, split > 0)
-    status.textContent = COPY.read((ms / 1000).toFixed(1)) + (missed ? COPY.missed(missed) : '')
+    const codex = [...jobs.values()].filter((j) => j.codex).length
+    status.textContent = COPY.read(jobs.size - codex, codex, (ms / 1000).toFixed(1)) + (missed ? COPY.missed(missed) : '')
+  }
+
+  function refuse(why: string): void {
+    Object.assign(card, example)
+    document.body.dataset.state = 'idle'
+    status.textContent = why
   }
 
   function show(r: Report, painted: Blob, comparing: boolean): void {
@@ -182,7 +222,7 @@ function page(source: string): void {
       $('rules').replaceChildren(...[...rules.matchAll(/^## (.+)\n\n((?:> .+\n)+)\n```md\n([^]+?)```\n\n(.+)/gm)].map(rule))
     }
     document.body.dataset.state = comparing ? 'compared' : 'judged'
-    $('verdict').focus()
+    $('verdict').focus({ preventScroll: true })
   }
 
   function rule([, title = '', evidence = '', text = '', target = '']: RegExpMatchArray): Node {
@@ -236,6 +276,7 @@ function page(source: string): void {
   onCopy($('copy-card'), () => new ClipboardItem({ 'image/png': picture }))
   onCopy($('copy-claude'), () => plain('~/.claude/projects'))
   onCopy($('copy-codex'), () => plain('~/.codex/sessions'))
+  onCopy($('copy-archive'), () => plain('~/.codex/archived_sessions'))
   $('save-card').addEventListener('click', () => save(picture, `${name}.png`))
   $('save-rules').addEventListener('click', () => save(new Blob([rules], { type: 'text/markdown' }), 'hbiy-fixes.md'))
 
@@ -255,14 +296,21 @@ function page(source: string): void {
   document.addEventListener('drop', async (e) => {
     e.preventDefault()
     const entries = [...(e.dataTransfer?.items ?? [])].map((i) => i.webkitGetAsEntry())
-    add((await Promise.all(entries.map((x) => (x ? walk(x, unreadable) : [])))).flat())
+    const lost = new Set<string>()
+    const found = (await Promise.all(entries.map((x) => (x ? walk(x, lost) : [])))).flat()
+    if (found.length === 0 && lost.size > 0 && location.protocol === 'file:') {
+      status.textContent = COPY.cantDrop
+      return
+    }
+    for (const { path } of found) unreadable.delete(path)
+    for (const path of lost) unreadable.add(path)
+    add(found)
   })
 }
 
 /** Every file below a dropped entry. What the browser won't open is added to `unreadable`. */
 async function walk(entry: FileSystemEntry, unreadable: Set<string>): Promise<Found[]> {
   const path = entry.fullPath
-  unreadable.delete(path)
   const lost = () => void unreadable.add(path)
   if (entry.isFile) {
     const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)).catch(lost)
