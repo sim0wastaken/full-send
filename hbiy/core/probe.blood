@@ -95,7 +95,7 @@ priv fn distinct(slices: Vec<Slice>) -> Vec<u64> {
         let known: Option<u64> = if id == 0 { .None } else { seen.lookup(id) }
         if known is .Some(at) {
             let old = slices[out[at]]
-            if !old.skipped && (slices[i].skipped || slices[i].lines > old.lines) { out[at] = i }
+            if !old.skipped && (slices[i].skipped || slices[i].bytes > old.bytes) { out[at] = i }
         } else {
             seen.insert(id, out.len())
             out.push(i)

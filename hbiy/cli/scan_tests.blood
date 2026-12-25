@@ -119,12 +119,13 @@ test "a session counts once however it is reached, and leaving out one copy leav
         let id = "rollout-2026-12-01T10-00-00-0199"
         let log = "{\"timestamp\":\"2026-12-01T10:00:00Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":5,\"output_tokens\":1},\"total_token_usage\":{\"input_tokens\":5,\"output_tokens\":1,\"total_tokens\":6}}}}\n"
         for d in ["/codex/2026", "/archive/acme"] { std.sys.Fs.make_dir_all(d)? }
-        std.sys.Fs.write("/codex/2026/$id.jsonl", std.bytes.of_str("$log$log"))?
-        std.sys.Fs.write("/archive/acme/$id.jsonl", std.bytes.of_str(log))?
-        std.sys.Fs.write("/codex/$id.jsonl.zst", std.compress.zstd.compress(log))?
+        let half = std.bytes.of_str("$log{\"timestamp\":")
+        std.sys.Fs.write("/codex/2026/$id.jsonl", half)?
+        std.sys.Fs.write("/archive/acme/$id.jsonl", half)?
+        std.sys.Fs.write("/codex/$id.jsonl.zst", std.compress.zstd.compress("$log$log"))?
         let o = hbiy.cli.Options { claude: ["/none"], codex: ["/codex", "/codex/../codex", "/archive"] }
         let r = all(o, 0)?
-        assert r.coverage.files == 1 && r.coverage.lines == 2
+        assert r.coverage.files == 1 && r.coverage.lines == 2 && r.coverage.bad_lines == 0
         let without = all(hbiy.cli.Options { skip: ["acme"], ..o }, 0)?
         assert without.coverage.files == 0 && without.coverage.skipped == 1 && without.tally.calls == 0
         assert hbiy.session_of("a/journal.jsonl") != hbiy.session_of("b/journal.jsonl")

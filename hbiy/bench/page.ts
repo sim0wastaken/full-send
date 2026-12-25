@@ -5,7 +5,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -19,6 +19,11 @@ try {
   const rules = readFileSync(join(out, 'hbiy-fixes.md'), 'utf8')
   const card = readFileSync(join(out, 'hbiy-card.svg'), 'utf8').match(/<desc>(.*)<\/desc>/)?.[1]?.replaceAll('&quot;', '"')
 
+  const stale = join(out, 'claude')
+  mkdirSync(stale)
+  const [log = ''] = readdirSync(join(fleet, 'claude'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.jsonl'))
+  copyFileSync(join(fleet, 'claude', log), join(stale, 'deleted-since-the-last-pick.jsonl'))
+
   await Promise.all(browsers.map(async (name) => {
     const [kind, channel] = name.split(':')
     const browser = await playwright[kind ?? ''].launch({ channel })
@@ -31,6 +36,8 @@ try {
       tab.on('request', (r: { url(): string }) => /^(blob|data|file):/.test(r.url()) || requests.push(r.url()))
       await tab.goto(pathToFileURL(resolve(page)).href)
       await context.setOffline(true)
+      // A folder of the same name picked before is replaced, not added to.
+      await tab.setInputFiles('#pick-claude', stale)
       // The last two are inside the first two, so they must not count twice.
       for (const folder of ['codex', 'claude', 'codex/2026', 'claude/-work-shop']) await tab.setInputFiles(`#pick-${folder.split('/')[0]}`, resolve(fleet, folder))
       await tab.waitForSelector('body[data-state="judged"]', { timeout: 30_000 })
