@@ -1,0 +1,73 @@
+/// The model table. Families are compared on one person's own work, so it says who needed more attention
+/// here and nothing about which model is better.
+namespace hbiy
+
+/// Families with enough answered claims, from enough sessions, to rank by follow-up rate. Worst first.
+pub fn followed(r: Report) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for row in r.rows {
+        if !row.follow_up.thin() && !row.follow_up.lopsided() && !(row.family is .Other) { out.push(row) }
+    }
+    out.sort_by { a, b => ppm(b.follow_up).cmp(ppm(a.follow_up)) }
+    out
+}
+
+priv fn ppm(r: Rate) -> u64 { (r.interval().mid * 1_000_000.0).to_u64() }
+
+/// True when the first row's interval sits wholly above the last one's.
+pub fn separated(rows: Vec<Row>) -> bool {
+    rows.len() > 1 && rows[0].follow_up.interval().low > rows[rows.len() - 1].follow_up.interval().high
+}
+
+/// The failure rate this family would have on the fleet's mix of tool calls. Shell fails far more often
+/// than reading, so a raw rate mostly shows who was handed the shell. A kind of tool the family barely
+/// used takes the fleet's rate.
+pub fn Row.adjusted_failing(row: Row, r: Report) -> Option<f64> {
+    if row.failing.thin() { return .None }
+    let fleet = r.tally.outcomes.to_f64()
+    let sum = 0.0
+    for w in WORKS {
+        let tried: u64 = 0
+        let failed: u64 = 0
+        for other in r.rows {
+            tried += other.outcomes.of(w)
+            failed += other.fails.of(w)
+        }
+        if tried == 0 { continue }
+        let own = row.outcomes.of(w)
+        let rate = if own < ENOUGH { failed.to_f64() / tried.to_f64() } else { row.fails.of(w).to_f64() / own.to_f64() }
+        sum = sum + rate * tried.to_f64() / fleet
+    }
+    .Some(sum)
+}
+
+pub fn models(r: Report, color: bool) -> str {
+    let c = paint(color)
+    let out = "\n  ${c.bold}WHO NEEDS WATCHING?${c.off}\n"
+    out.push("  ${c.dim}Model families on your own work. Lower is better everywhere. Nothing under $ENOUGH observations is shown.${c.off}\n\n")
+    out.push("  ${c.dim}${pad("", 12)}${left("calls", 8)}${left("answered", 14)}${left("needed follow-up", 19)}${left("tools failed*", 15)}${left("tiny answers", 14)}${c.off}\n")
+    let rows: Vec<Row> = []
+    for row in r.rows {
+        if row.calls >= ENOUGH { rows.push(row) }
+    }
+    rows.sort_by { a, b => b.calls.cmp(a.calls) }
+    for row in rows {
+        let i = row.follow_up.interval()
+        let follow = if row.follow_up.thin() { "-" } else { "${pct(i.mid)} (${i.text()})" }
+        let failing = if row.adjusted_failing(r) is .Some(f) { pct(f) } else { "-" }
+        out.push("  ${c.bold}${pad(row.family.label(), 12)}${c.off}${left(short(row.calls), 8)}${left("${short(row.answered)} of ${short(row.claims)}", 14)}")
+        out.push("${left(follow, 19)}${left(failing, 15)}${left(percent(row.squeaks, row.calls), 14)}\n")
+    }
+    let ranked = followed(r)
+    out.push("\n")
+    if ranked.len() < 2 {
+        out.push("  Fewer than two families have $ENOUGH answered \"done\" claims from enough sessions, so there is no ranking.\n")
+    } else if separated(ranked) {
+        out.push("  ${ranked[0].family.label()} needed a follow-up more often than ${ranked[ranked.len() - 1].family.label()} here. You may also hand them different work.\n")
+    } else {
+        out.push("  The follow-up intervals overlap, so this doesn't show a real difference between them.\n")
+    }
+    out.push("  ${c.dim}Follow-up: replies that chased or disputed a \"done\", of the ones you answered, with a 95% interval.${c.off}\n")
+    out.push("  ${c.dim}* Adjusted to your fleet's mix of shell, edit, look and other tool calls.${c.off}\n")
+    out
+}

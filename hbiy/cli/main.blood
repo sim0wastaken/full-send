@@ -1,0 +1,95 @@
+/// hbiy: read your own agent logs, get judged, get the rules that fix it.
+namespace hbiy.cli
+
+@derive(Show)
+pub enum Stop { NoRepo, NoRules, TooSoon }
+
+/// Scans both sources and folds every file into the reports.
+pub fn examine(o: Options, f: hbiy.Frame, now: u64) -> hbiy.Findings needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let started = std.perf.now_ns()
+    let files: Vec<LogFile> = []
+    let cover = hbiy.Coverage { workers: std.tasks.Tasks.width() }
+    for root in o.claude { discover(root, .Claude, o.skip, mut files, mut cover)? }
+    for root in o.codex { discover(root, .Codex, o.skip, mut files, mut cover)? }
+    // Largest first, so no worker ends on a giant.
+    files.sort_by { a, b => a.path.cmp(b.path) }
+    files.dedup_by { a, b => a.path == b.path }
+    files.sort_by { a, b => b.size.cmp(a.size) }
+    let slices = std.tasks.par_map_dynamic(files, 1) { file => autopsy(file, f.window, o.skip, now) }
+    let found = hbiy.gather(slices, cover, f.days)
+    let elapsed = (std.perf.now_ns() - started) / 1_000_000
+    found.before.coverage.elapsed_ms = elapsed
+    found.after.coverage.elapsed_ms = elapsed
+    found
+}
+
+priv fn frame(o: Options, now: u64) -> hbiy.Frame needs { std.sys.Fs } fails { Stop } {
+    let split = match o.compare {
+        .No => return hbiy.recent(o.days, now),
+        .Days { days } => {
+            let n = if o.days == 0 { days } else { std.num.min(days, o.days) }
+            return hbiy.around(now.saturating_sub(n * hbiy.DAY), n, now) ?? hbiy.recent(n, now)
+        },
+        .Date { at } => at,
+        .Rules { dir } => {
+            let changed = try { rules_changed(dir)? } catch { _ => fail .NoRepo }
+            changed ?? fail .NoRules
+        },
+    }
+    let .Some(f) = hbiy.around(split, o.days, now) else { fail .TooSoon }
+    f
+}
+
+priv fn write_card(c: hbiy.Card, dir: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    std.sys.Fs.write_atomic(std.path.join(dir, "$name.svg"), c.svg())?
+    std.sys.Fs.write_atomic(std.path.join(dir, "$name.png"), png(c.rects)?)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let o = parse_options(std.os.args(), std.sys.Env.var("HOME") ?? "")?
+            if o.help {
+                std.sys.Stdio.write_out(USAGE)?
+                return 0
+            }
+            let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
+            let f = frame(o, now)?
+            let found = examine(o, f, now)?
+            let color = std.sys.Stdio.is_tty(1) && std.sys.Env.var("NO_COLOR") is .None
+            let comparing = !(o.compare is .No)
+            std.sys.Stdio.write_out(if comparing { hbiy.diff(found, color) } else { hbiy.terminal(found.after, color) })?
+            if o.models { std.sys.Stdio.write_out(hbiy.models(found.after, color))? }
+            if o.out is .Some(dir) {
+                std.sys.Fs.make_dir_all(dir)?
+                if comparing {
+                    write_card(hbiy.delta_card(found), dir, "hbiy-delta")?
+                    std.sys.Stdio.write_out("\n  Wrote hbiy-delta.png and hbiy-delta.svg.\n\n")?
+                } else {
+                    write_card(hbiy.card(found.after), dir, "hbiy-card")?
+                    std.sys.Fs.write_atomic(std.path.join(dir, "hbiy-fixes.md"), hbiy.fixes(found.after))?
+                    std.sys.Stdio.write_out("\n  Wrote hbiy-card.png, hbiy-card.svg and hbiy-fixes.md.\n\n")?
+                }
+            } else {
+                std.sys.Stdio.write_out("\n  Add --out . for the card${if comparing { "" } else { " and the fixes" }}.\n\n")?
+            }
+            0
+        } catch {
+            Usage.UnknownFlag { at } => complain("I don't know argument $at. Try --help."),
+            Usage.MissingValue { at } => complain("Argument $at needs a value."),
+            Usage.BadDays => complain("--days takes a whole number from 1 to 36500."),
+            Usage.BadSkip => complain("--skip needs at least one letter or digit."),
+            Usage.BadCompare => complain("--compare takes a number of days or a date such as 2026-12-10."),
+            Stop.NoRules => complain("No commit to AGENTS.md or CLAUDE.md found there. Use --compare with a date."),
+            Stop.TooSoon => complain("Less than a day has passed since the change. Come back tomorrow."),
+            Stop.NoRepo => complain("Couldn't read that git repository. Use --compare with a date."),
+            std.sys.IoError { .. } => complain("Couldn't read the logs or write the output folder."),
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => complain("Couldn't encode the card."),
+        }
+    }
+}
+
+priv fn complain(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hbiy: $message")
+    1
+}

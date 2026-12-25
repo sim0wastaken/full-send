@@ -1,0 +1,93 @@
+/// Flags.
+namespace hbiy.cli
+
+pub const USAGE: str = """
+    hbiy: how bad is your agent fleet?
+
+      hbiy                     judge every Claude Code and Codex log on this machine
+      hbiy --days 14           only the last 14 days
+      hbiy --models            add a table per model family
+      hbiy --compare 14        the last 14 days against the 14 before
+      hbiy --compare 2026-12-10
+                               equal stretches before and after that day (UTC), up to 14 days each
+      hbiy --since-rules DIR   the same, around the last commit to AGENTS.md or CLAUDE.md in that repo
+      hbiy --out DIR           also write the card (PNG and SVG) and hbiy-fixes.md
+      hbiy --skip WORD         ignore projects whose folder contains WORD (repeatable)
+      hbiy --claude DIR        read Claude Code logs from DIR, not ~/.claude/projects (repeatable)
+      hbiy --codex DIR         read Codex logs from DIR, not ~/.codex/sessions and
+                               ~/.codex/archived_sessions (repeatable)
+
+    With --compare or --since-rules, --days sets the longest stretch. Read-only and offline. Output has
+    counts and canned sentences, never your text.
+
+    """
+
+pub enum Compare { No, Days { days: u64 }, Date { at: u64 }, Rules { dir: str } }
+
+pub struct Options {
+    pub days: u64 = 0
+    pub out: Option<str> = .None
+    pub skip: Vec<str> = []
+    pub claude: Vec<str> = []
+    pub codex: Vec<str> = []
+    pub compare: Compare = Compare.No
+    pub models: bool = false
+    pub help: bool = false
+}
+
+/// `at` is the argument's position. Its text is never repeated: a mistyped flag can be a path or a secret.
+@derive(Show)
+pub enum Usage { UnknownFlag { at: u64 }, MissingValue { at: u64 }, BadDays, BadSkip, BadCompare }
+
+priv const FLAGS: [str; 7] = ["--days", "--out", "--skip", "--claude", "--codex", "--compare", "--since-rules"]
+
+priv fn whole_days(text: str) -> Option<u64> {
+    let n = std.num.parse_u64(text) ?? 0
+    if n == 0 || n > 36_500 { .None } else { .Some(n) }
+}
+
+pub fn parse_options(args: Vec<str>, home: str) -> Options fails { Usage } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = args[i].clone()
+        i += 1
+        if flag == "--help" || flag == "-h" {
+            o.help = true
+            continue
+        }
+        if flag == "--models" {
+            o.models = true
+            continue
+        }
+        let known = false
+        for f in FLAGS { known = known || flag == f }
+        if !known { fail .UnknownFlag { at: i } }
+        let .Some(value) = args.get_cloned(i) else { fail .MissingValue { at: i } }
+        i += 1
+        if flag == "--days" {
+            let .Some(n) = whole_days(value) else { fail .BadDays }
+            o.days = n
+        } else if flag == "--out" {
+            o.out = .Some(value)
+        } else if flag == "--skip" {
+            let .Some(word) = hbiy.skip_word(value) else { fail .BadSkip }
+            o.skip.push(word)
+        } else if flag == "--claude" {
+            o.claude.push(value)
+        } else if flag == "--codex" {
+            o.codex.push(value)
+        } else if flag == "--since-rules" {
+            o.compare = .Rules { dir: value }
+        } else if whole_days(value) is .Some(days) {
+            o.compare = .Days { days }
+        } else {
+            let at = hbiy.epoch_seconds("${value}T00:00:00Z")
+            if at == 0 { fail .BadCompare }
+            o.compare = .Date { at }
+        }
+    }
+    if o.claude.is_empty() { o.claude = ["$home/.claude/projects"] }
+    if o.codex.is_empty() { o.codex = ["$home/.codex/sessions", "$home/.codex/archived_sessions"] }
+    o
+}

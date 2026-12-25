@@ -1,0 +1,102 @@
+/// Shares with honest error bars.
+namespace hbiy
+
+/// Below this many observations a share is not shown, ranked or compared.
+pub const ENOUGH: u64 = 20
+
+/// `hits` out of `of`, plus the sums needed to see how much sessions disagree with each other. A failing
+/// tool call makes the next one likelier to fail, so ten thousand calls are not ten thousand
+/// independent observations.
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Rate {
+    pub hits: u64 = 0
+    pub of: u64 = 0
+    pub units: u64 = 0
+    pub hits_hits: u64 = 0
+    pub hits_of: u64 = 0
+    pub of_of: u64 = 0
+}
+
+/// One session's share.
+pub fn Rate.one(hits: u64, of: u64) -> Rate {
+    if of == 0 { return Rate {} }
+    Rate {
+        hits, of, units: 1, hits_hits: hits.saturating_mul(hits), hits_of: hits.saturating_mul(of),
+        of_of: of.saturating_mul(of),
+    }
+}
+
+pub fn Rate.merge(a: Rate, b: Rate) -> Rate {
+    Rate {
+        hits: a.hits + b.hits,
+        of: a.of + b.of,
+        units: a.units + b.units,
+        hits_hits: a.hits_hits.saturating_add(b.hits_hits),
+        hits_of: a.hits_of.saturating_add(b.hits_of),
+        of_of: a.of_of.saturating_add(b.of_of),
+    }
+}
+
+pub fn Rate.thin(r: Rate) -> bool { r.of < ENOUGH }
+
+/// A share and its 95% interval, all in 0..=1.
+@derive(Copy, Show)
+pub struct Interval { pub low: f64, pub mid: f64, pub high: f64 }
+
+/// How many independent observations the sample is worth: the binomial variance over the variance
+/// between sessions (the linearised ratio estimator), never more than the raw count. One session, or a
+/// share of exactly nothing or everything, shows no variance to measure, so sessions count instead.
+priv fn Rate.worth(r: Rate, p: f64) -> f64 {
+    let n = r.of.to_f64()
+    if r.units == 0 { return n }
+    if r.units < 2 || r.hits == 0 || r.hits >= r.of { return std.f64.min(n, r.voices()) }
+    let k = r.units.to_f64()
+    let spread = r.hits_hits.to_f64() - 2.0 * p * r.hits_of.to_f64() + p * p * r.of_of.to_f64()
+    if spread <= 0.0 { return n }
+    let variance = spread / (n * n) * k / (k - 1.0)
+    std.f64.max(1.0, std.f64.min(n, p * (1.0 - p) / variance))
+}
+
+/// Wilson score interval at 95%, on the sample's worth rather than its size.
+pub fn Rate.interval(r: Rate) -> Interval {
+    if r.of == 0 { return Interval { low: 0.0, mid: 0.0, high: 1.0 } }
+    let p = std.f64.min(1.0, r.hits.to_f64() / r.of.to_f64())
+    let n = r.worth(p)
+    let z = 1.959964
+    let z2 = z * z
+    let centre = (p + z2 / (2.0 * n)) / (1.0 + z2 / n)
+    let half = z / (1.0 + z2 / n) * (p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt()
+    Interval {
+        low: std.f64.max(0.0, std.f64.min(p, centre - half)),
+        mid: p,
+        high: std.f64.min(1.0, std.f64.max(p, centre + half)),
+    }
+}
+
+/// Every share here is something you want less of.
+@derive(Copy, Eq, Show)
+pub enum Shift { Better, Worse, Unclear, Thin }
+
+/// Sessions needed before a share is ranked or compared, weighing sessions by their size.
+const VOICES: f64 = 5.0
+
+/// The number of equally large sessions that would weigh the same as these.
+priv fn Rate.voices(r: Rate) -> f64 { r.of.to_f64() * r.of.to_f64() / r.of_of.to_f64() }
+
+/// So few sessions hold most of the sample that it speaks for them alone.
+pub fn Rate.lopsided(r: Rate) -> bool { r.units > 0 && r.voices() < VOICES }
+
+/// Compares two shares with Newcombe's interval for a difference. Only an interval that excludes zero is
+/// called a change.
+pub fn shift(before: Rate, after: Rate) -> Shift {
+    if before.thin() || after.thin() { return .Thin }
+    if before.lopsided() || after.lopsided() { return .Unclear }
+    let a = before.interval()
+    let b = after.interval()
+    let gap = b.mid - a.mid
+    let down = ((b.mid - b.low) * (b.mid - b.low) + (a.high - a.mid) * (a.high - a.mid)).sqrt()
+    let up = ((b.high - b.mid) * (b.high - b.mid) + (a.mid - a.low) * (a.mid - a.low)).sqrt()
+    if gap + up < 0.0 { return .Better }
+    if gap - down > 0.0 { return .Worse }
+    .Unclear
+}

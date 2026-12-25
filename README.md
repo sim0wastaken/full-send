@@ -4,7 +4,7 @@
 
 **Two Macs. One Windows box. A Garmin. 253 child threads logged on one machine in 14 days.**
 
-[Models I use](#what-i-actually-use-now) · [Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Count yours](#how-bad-is-yours) · [Starter rules](policy/GLOBAL.md)
+[Models I use](#what-i-actually-use-now) · [Read the sessions](#eight-stories-id-show-a-friend) · [Steal my setup](#steal-my-setup) · [Judge yours](#how-bad-is-yours) · [Starter rules](policy/GLOBAL.md)
 
 </div>
 
@@ -119,21 +119,23 @@ The aggressive permissions in [reference/](reference/) stay out of the generator
 
 ## How bad is yours?
 
-From the checkout, with a local T3 Code database, run
+![Pain 32 out of 100, grade C, Percussive maintenance. A pixel-art yeti chases a skier down a slope above five habit bars. 4,706 agents, 113 at once, 41.3B tokens.](hbiy/web/card.png)
 
-```sh
-python3 tools/retrospective.py --days 14
-```
-
-Read-only, local, no message text. Built against the T3 Code 0.1.16 schema. [See the query and counting rules.](guides/05-prompts.md)
-
-In my two-week sample on **one machine**, 37 parent threads produced 289 delegation records. Subtract 34 repeat references and two missing child IDs and you get **253 distinct child threads**. In one session the count went from 40 to ten just by counting correctly.
-
-Here's the part I still do by hand. Find the first place the agent said “done.” Read the very next thing you typed.
+Here's the part I used to do by hand. Find the first place the agent said “done.” Read the very next thing you typed.
 
 If it was “open it on your phone,” put that in the acceptance test. If it was “who moved staging,” pick a release owner. If it was this, maybe change the model picker.
 
 > opus xhigh for reading a website? wtf are you doing with my tokens
+
+`hbiy` automates that audit across your Claude Code and Codex log folders (`~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions`). Open [**the page**](https://sim0wastaken.github.io/full-send/) (one offline file, works with Wi-Fi off) and drop them in, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and full numbers](hbiy/README.md)).
+
+It's written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026) so the compiler refuses to build if log text can be stored in the report, and one engine builds both the native CLI and the offline page. Every pull request that touches it runs 20 planted bugs: 4 stopped by the compiler, 16 caught by tests.
+
+On my 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”**
+
+Up to a quarter of my tokens went to four habits. Some of those calls may have been needed, so that quarter is a ceiling, and cached context costs less, so it isn't a share of my bill. My favorite receipt buried in there: one agent sent 511 different requests to the same tool in 26 seconds while every reply told it to wait 60 seconds.
+
+If you also want delegation counts from a local T3 Code database (read-only, no message text, schema 0.1.16, [counting rules](guides/05-prompts.md)), run `python3 tools/retrospective.py --days 14`. In my two-week sample on one machine, 37 parent threads produced 289 delegation records and **253 distinct child threads**.
 
 [Read the retrospective that changed my global files →](sessions/08-gardening.md)
 

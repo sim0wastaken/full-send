@@ -1,0 +1,99 @@
+/// Public model families. A model string from a log is mapped here and dropped, so a private deployment
+/// name can only ever come out as one of these labels.
+namespace hbiy
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub enum Family { Fable, Opus, Sonnet, Haiku, Astra, Sol, Luna, Codex, Gpt, GptMini, OSeries, Neon, GeminiPro, Helium, Flash, Other }
+
+pub const FAMILIES: [Family; 16] = [
+    Family.Fable, Family.Opus, Family.Sonnet, Family.Haiku, Family.Astra, Family.Sol, Family.Luna, Family.Codex,
+    Family.Gpt, Family.GptMini, Family.OSeries, Family.Neon, Family.GeminiPro, Family.Helium, Family.Flash,
+    Family.Other,
+]
+
+@derive(Copy, Eq, Show)
+pub enum Tier { Frontier, Workhorse, Cheap, Unknown }
+
+pub fn Family.label(f: Family) -> str {
+    match f {
+        .Fable => "Fable",
+        .Opus => "Opus",
+        .Sonnet => "Sonnet",
+        .Haiku => "Haiku",
+        .Astra => "Astra",
+        .Sol => "Sol",
+        .Luna => "Luna",
+        .Codex => "Codex",
+        .Gpt => "GPT",
+        .GptMini => "GPT mini",
+        .OSeries => "o-series",
+        .Neon => "Neon",
+        .GeminiPro => "Gemini Pro",
+        .Helium => "Helium",
+        .Flash => "Flash",
+        .Other => "Other",
+    }
+}
+
+pub fn Family.tier(f: Family) -> Tier {
+    match f {
+        .Fable | .Opus | .Astra | .Gpt | .OSeries | .Neon | .GeminiPro => .Frontier,
+        .Sonnet | .Sol | .Codex => .Workhorse,
+        .Haiku | .Luna | .GptMini | .Helium | .Flash => .Cheap,
+        .Other => .Unknown,
+    }
+}
+
+/// Position in `FAMILIES`.
+pub fn Family.index(f: Family) -> u64 {
+    for i in 0..FAMILIES.len() {
+        if FAMILIES[i] == f { return i }
+    }
+    FAMILIES.len() - 1
+}
+
+/// Reads the vendor from the start of the name, then the family from whole words, so `gpt-5-codex-mini`
+/// is a mini and `solar` isn't Sol. A routing prefix such as `openai/` or `us.anthropic.` is skipped.
+pub fn family_of(model: [u8]) -> Family {
+    let from: u64 = 0
+    for i in 0..model.len() {
+        if model[i] == '/' { from = i + 1 }
+    }
+    let name = model[from..model.len()]
+    if word(name, "claude") || name.starts_with("anthropic") {
+        if word(name, "fable") { return .Fable }
+        if word(name, "opus") { return .Opus }
+        if word(name, "sonnet") { return .Sonnet }
+        if word(name, "haiku") { return .Haiku }
+        return .Other
+    }
+    if name.starts_with("gpt-") {
+        if word(name, "mini") || word(name, "nano") { return .GptMini }
+        if word(name, "astra") { return .Astra }
+        if word(name, "sol") { return .Sol }
+        if word(name, "luna") { return .Luna }
+        if word(name, "codex") { return .Codex }
+        return .Gpt
+    }
+    if name.starts_with("gemini-") {
+        if word(name, "neon") { return .Neon }
+        if word(name, "helium") { return .Helium }
+        if word(name, "flash") { return .Flash }
+        if word(name, "pro") { return .GeminiPro }
+        return .Other
+    }
+    if name.len() >= 2 && name[0] == 'o' && name[1] >= '1' && name[1] <= '9' && (name.len() == 2 || name[2] == '-') {
+        return if word(name, "mini") { .GptMini } else { .OSeries }
+    }
+    .Other
+}
+
+priv fn letter(c: u8) -> bool { c >= 'a' && c <= 'z' }
+
+/// `want` appears in `name` with no letter on either side.
+priv fn word(name: [u8], want: str) -> bool {
+    let at = std.bytes.find(name, 0, name.len(), want)
+    if at >= name.len() { return false }
+    let end = at + want.len()
+    (at == 0 || !letter(name[at - 1])) && (end == name.len() || !letter(name[end]))
+}

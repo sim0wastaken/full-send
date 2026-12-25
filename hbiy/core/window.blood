@@ -1,0 +1,30 @@
+/// Which stretch of time a report covers.
+namespace hbiy
+
+pub const DAY: u64 = 86_400
+/// The longest stretch compared when nobody asks for another.
+const STRETCH: u64 = 14
+
+/// `[from, to)` in Unix seconds, cut in two at `split`. Without a comparison `split` is `from` and
+/// everything lands in the second half.
+@derive(Copy, Eq, Show)
+pub struct Window { pub from: u64 = 0, pub split: u64 = 0, pub to: u64 = std.u64.MAX }
+
+pub fn Window.compares(w: Window) -> bool { w.split > w.from }
+
+/// A window and its length in days, 0 for everything.
+@derive(Copy, Eq, Show)
+pub struct Frame { pub window: Window, pub days: u64 }
+
+pub fn recent(days: u64, now: u64) -> Frame {
+    let from = if days == 0 { 0 } else { now.saturating_sub(days * DAY) }
+    Frame { window: Window { from, split: from }, days }
+}
+
+/// Equal whole days on both sides of `split`, no longer than `longest`. `.None` when less than a day has
+/// passed since.
+pub fn around(split: u64, longest: u64, now: u64) -> Option<Frame> {
+    let days = std.num.min(now.saturating_sub(split) / DAY, if longest == 0 { STRETCH } else { longest })
+    if days == 0 || split < days * DAY { return .None }
+    .Some(Frame { window: Window { from: split - days * DAY, split, to: split + days * DAY }, days })
+}

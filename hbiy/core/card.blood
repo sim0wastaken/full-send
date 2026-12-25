@@ -1,0 +1,180 @@
+/// The shareable cards as lists of rectangles, with an SVG backend. The PNG backend fills the same list.
+namespace hbiy
+
+/// Snow, black, one orange and a ski jacket. Green is a green run: only a proven improvement gets it.
+@derive(Copy, Eq, Show)
+pub enum Ink { Snow, Shade, Black, Grey, Orange, Ice, Green }
+
+pub const INKS: [Ink; 7] = [Ink.Snow, Ink.Shade, Ink.Black, Ink.Grey, Ink.Orange, Ink.Ice, Ink.Green]
+
+/// 0xRRGGBB
+pub fn Ink.rgb(i: Ink) -> u32 {
+    match i {
+        .Snow => 0xfafaf8,
+        .Shade => 0xe2e2dc,
+        .Black => 0x0a0a0a,
+        .Grey => 0x5c5c57,
+        .Orange => 0xe35b2d,
+        .Ice => 0xa9cdf0,
+        .Green => 0x2e7d4f,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x: u64, pub y: u64, pub w: u64, pub h: u64, pub ink: Ink }
+
+pub const CARD_W: u64 = 1_200
+pub const CARD_H: u64 = 675
+const MARGIN: u64 = 56
+
+/// Width in pixels of `text` at `scale`; the trailing gap doesn't count.
+pub fn text_width(text: str, scale: u64) -> u64 { if text.is_empty() { 0 } else { (text.len() * 6 - 1) * scale } }
+
+/// The largest scale up to `want` that keeps `text` inside `room`.
+priv fn fit(text: str, want: u64, room: u64) -> u64 {
+    let s = want
+    while s > 1 && text_width(text, s) > room { s -= 1 }
+    s
+}
+
+priv fn write(mut out: Vec<Rect>, x: u64, y: u64, scale: u64, ink: Ink, text: str) {
+    let b: [u8] = text
+    for i in 0..b.len() {
+        for row in 0..7 {
+            let bits = glyph_row(b[i], row).to_u64()
+            let col: u64 = 0
+            while col < 5 {
+                let run: u64 = 0
+                while col + run < 5 && (bits >> (4 - col - run)) % 2 == 1 { run += 1 }
+                if run > 0 { out.push(Rect { x: x + (i * 6 + col) * scale, y: y + row * scale, w: run * scale, h: scale, ink }) }
+                col += run + 1
+            }
+        }
+    }
+}
+
+priv fn write_right(mut out: Vec<Rect>, right: u64, y: u64, scale: u64, ink: Ink, text: str) {
+    write(mut out, right - std.num.min(right, text_width(text, scale)), y, scale, ink, text)
+}
+
+const RIGHT: u64 = CARD_W - MARGIN
+const URL: str = "sim0wastaken.github.io/full-send"
+
+/// A picture and the same facts in words for screen readers.
+pub struct Card { pub rects: Vec<Rect>, pub title: str, pub words: str }
+
+priv fn blank() -> Vec<Rect> { [Rect { x: 0, y: 0, w: CARD_W, h: CARD_H, ink: .Snow }] }
+
+pub fn card(r: Report) -> Card {
+    let v = judge(r)
+    let t = r.tally
+    let out = blank()
+    let words = ""
+    write(mut out, MARGIN, 32, 4, .Black, "HOW BAD IS YOURS?")
+    write_right(mut out, RIGHT, 35, 3, .Grey, window_label(r))
+
+    let name = archetype(v)
+    let line = tagline(v)
+    let after = MARGIN
+    if v.score is .Some(s) {
+        let grade = v.grade() ?? .F
+        write(mut out, MARGIN, 80, 17, .Orange, "$s")
+        after = MARGIN + text_width("$s", 17) + 20
+        write(mut out, after, 157, 6, .Grey, "/100")
+        after += text_width("/100", 6) + 44
+        words.push("Pain $s out of 100, higher is worse. Grade ${grade.letter()}. ")
+        write(mut out, after, 80, 3, .Grey, "GRADE ${grade.letter()}")
+        write_right(mut out, RIGHT, 80, 3, .Grey, "PAIN, HIGHER IS WORSE")
+    }
+    words.push("$name. $line")
+    write(mut out, after, 116, fit(name, 6, RIGHT - after), .Black, name)
+    write(mut out, after, 178, fit(line, 3, RIGHT - after), .Grey, line)
+    chase(mut out, v.score)
+
+    let y: u64 = 458
+    for a in ranked(v) {
+        write(mut out, MARGIN, y, 3, .Black, a.label())
+        out.push(Rect { x: 384, y: y - 1, w: 100, h: 23, ink: .Shade })
+        let pain = v.pain(a) ?? 0
+        if pain > 0 { out.push(Rect { x: 384, y: y - 1, w: std.num.max(pain, 2), h: 23, ink: .Orange }) }
+        write_right(mut out, 548, y, 3, .Black, if v.pain(a) is .Some(p) { "$p" } else { "-" })
+        let fact = a.fact(r) ?? "not enough data"
+        write(mut out, 572, y + 4, 2, .Grey, fact)
+        words.push(" ${a.label()}: $fact.")
+        y += 31
+    }
+
+    out.push(Rect { x: MARGIN, y: 616, w: RIGHT - MARGIN, h: 2, ink: .Black })
+    let fleet = "${count(t.sessions, "agent")}, ${r.crowd.peak_agents} at once. ${count(t.usage.processed(), "token")}."
+    write(mut out, MARGIN, 632, fit(fleet, 3, RIGHT - MARGIN - text_width(URL, 2) - 24), .Black, fleet)
+    write_right(mut out, RIGHT, 635, 2, .Grey, URL)
+    words.push(" Fleet: $fleet")
+    Card { rects: out, title: "How bad is yours?", words }
+}
+
+/// The before and after card. Only a change the numbers support gets a colour.
+pub fn delta_card(f: Findings) -> Card {
+    let better: u64 = 0
+    let worse: u64 = 0
+    for a in AXES {
+        let s = shift(f.before.rates[a.index()], f.after.rates[a.index()])
+        if s is .Better { better += 1 }
+        if s is .Worse { worse += 1 }
+    }
+    let out = blank()
+    let days = count(f.after.days, "day")
+    let head = if better + worse == 0 { "No change I can prove" } else { "$better better, $worse worse" }
+    write(mut out, MARGIN, 40, 4, .Black, "DID THE NEW RULES WORK?")
+    write_right(mut out, RIGHT, 43, 3, .Grey, "$days EACH SIDE")
+    write(mut out, MARGIN, 104, fit(head, 9, RIGHT - MARGIN), if worse > better { .Orange } else if better > 0 { .Green } else { .Black }, head)
+    let words = "$head, comparing $days before with $days after. Lower is better."
+    let y: u64 = 204
+    for a in AXES {
+        let old = f.before.rates[a.index()]
+        let new = f.after.rates[a.index()]
+        let s = shift(old, new)
+        let ink: Ink = if s is .Better { .Green } else if s is .Worse { .Orange } else { .Grey }
+        let measure = a.measure()
+        write(mut out, MARGIN, y, 3, .Black, measure)
+        if s is .Thin {
+            write_right(mut out, RIGHT, y, fit(s.word(), 3, 204), .Grey, s.word())
+            words.push(" ${a.label()}: not enough data.")
+        } else {
+            let line = "${percent(old.hits, old.of)} TO ${percent(new.hits, new.of)}"
+            write(mut out, 566, y - 4, fit(line, 4, 360), ink, line)
+            write_right(mut out, RIGHT, y, fit(s.word(), 3, 204), ink, s.word())
+            let counts = "${short(old.hits)} of ${short(old.of)} before, ${short(new.hits)} of ${short(new.of)} after"
+            write(mut out, MARGIN, y + 30, 2, .Grey, counts)
+            words.push(" ${a.label()}: $line, ${s.word()} ($counts).")
+        }
+        y += 74
+    }
+    out.push(Rect { x: MARGIN, y: 586, w: RIGHT - MARGIN, h: 2, ink: .Black })
+    write(mut out, MARGIN, 610, 2, .Grey, "SAME MACHINE, LOWER IS BETTER. OTHER THINGS CHANGED TOO.")
+    write_right(mut out, RIGHT, 610, 2, .Grey, URL)
+    Card { rects: out, title: "Did the new rules work?", words }
+}
+
+priv fn hex6(v: u32) -> str {
+    let d: [u8; 16] = b"0123456789abcdef"
+    let b = std.bytes.Bytes.with_capacity(6)
+    for i in 0..6 { b.push_byte(d[((v >> (20 - i.to_u32() * 4)) % 16).to_u64()]) }
+    b.to_str() ?? ""
+}
+
+/// One path per colour.
+pub fn Card.svg(c: Card) -> str {
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $CARD_W $CARD_H\" width=\"$CARD_W\" height=\"$CARD_H\" role=\"img\" shape-rendering=\"crispEdges\">\n"
+    out.push("<title>${escape(c.title)}</title>\n<desc>${escape(c.words)}</desc>\n")
+    for ink in INKS {
+        out.push("<path fill=\"#${hex6(ink.rgb())}\" d=\"")
+        for q in c.rects {
+            if q.ink == ink { out.push("M${q.x} ${q.y}h${q.w}v${q.h}h-${q.w}z") }
+        }
+        out.push("\"/>\n")
+    }
+    out.push("</svg>\n")
+    out
+}
+
+priv fn escape(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }

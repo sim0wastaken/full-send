@@ -1,0 +1,110 @@
+/// The score as a ski run: the worse the fleet, the closer the yeti.
+namespace hbiy
+
+/// Card pixels per sprite cell.
+const CELL: u64 = 7
+/// Cells across both figures.
+const FIGURE: u64 = 18
+const SKIER_X: u64 = 960
+/// Card pixels between the yeti and its lunch, per point below 100.
+const LEAD: u64 = 8
+
+/// `#` black, `o` orange, `i` jacket. Dots show the snow behind.
+const YETI: [str; 19] = [
+    "##..............##",
+    "#.#............#.#",
+    ".#.#..........#.#.",
+    "..#.#.######.#.#..",
+    "...#.#......#.#...",
+    "....#........#....",
+    "....#.##..##.#....",
+    "....#........#....",
+    "....#.o####o.#....",
+    "....#.#oooo#.#....",
+    "...#..######..#...",
+    "..#............#..",
+    ".#...#......#...#.",
+    "..#............#..",
+    "...#..........#...",
+    "....#........#....",
+    "...#...#..#...#...",
+    "..#...#.....#..#..",
+    ".#####.......###..",
+]
+
+const SKIER: [str; 19] = [
+    "......#####.......",
+    ".....#######......",
+    "....#########.....",
+    "....####ooooo#....",
+    "....####ooooo#....",
+    ".....##.....#.....",
+    "...#########......",
+    "..#iiiiiiiii##....",
+    ".#iiiiiiiiiiii###.",
+    ".#iiii####iiiiii#.",
+    ".#iiiiiii#######..",
+    "..###iiiii#..#....",
+    ".#..########..#...",
+    "#....#......#..#..",
+    "......###....#.#..",
+    "........#...#...#.",
+    ".......#...#....#.",
+    ".......#####......",
+    "##################",
+]
+
+const TREE: [str; 12] = [
+    ".....##.....",
+    "....####....",
+    "...######...",
+    "....####....",
+    "...######...",
+    "..########..",
+    "...######...",
+    "..########..",
+    ".##########.",
+    "############",
+    ".....##.....",
+    ".....##.....",
+]
+
+/// Left edge and cell size of each tree.
+const TREES: [(u64, u64); 3] = [(300, 4), (680, 3), (1_104, 5)]
+
+/// Top of the snow at `x`.
+priv fn ground(x: u64) -> u64 { 352 + x / 60 * 4 }
+
+/// Stands a sprite on the highest snow it touches.
+priv fn stand(mut out: Vec<Rect>, rows: [str], x: u64, cell: u64) {
+    let top = ground(x) - rows.len() * cell
+    for j in 0..rows.len() {
+        let row: [u8] = rows[j]
+        let i: u64 = 0
+        while i < row.len() {
+            let run: u64 = 1
+            while i + run < row.len() && row[i + run] == row[i] { run += 1 }
+            let ink: Option<Ink> = if row[i] == '#' { .Some(.Black) } else if row[i] == 'o' { .Some(.Orange) } else if row[i] == 'i' { .Some(.Ice) } else { .None }
+            if ink is .Some(k) { out.push(Rect { x: x + i * cell, y: top + j * cell, w: run * cell, h: cell, ink: k }) }
+            i += run
+        }
+    }
+}
+
+/// Without a score nobody is chasing.
+fn chase(mut out: Vec<Rect>, score: Option<u64>) {
+    let x: u64 = 0
+    while x < CARD_W {
+        out.push(Rect { x, y: ground(x), w: 60, h: 4, ink: .Black })
+        if x < SKIER_X { out.push(Rect { x, y: ground(x) + 12, w: 60, h: 4, ink: .Shade }) }
+        x += 60
+    }
+    stand(mut out, SKIER, SKIER_X, CELL)
+    let wide = FIGURE * CELL
+    let yeti: Option<u64> = if score is .Some(s) { .Some(SKIER_X - wide - (100 - s) * LEAD) } else { .None }
+    if yeti is .Some(at) { stand(mut out, YETI, at, CELL) }
+    for (left, cell) in TREES {
+        if yeti is .Some(at) && left < at + wide && at < left + 12 * cell { continue }
+        stand(mut out, TREE, left, cell)
+    }
+}

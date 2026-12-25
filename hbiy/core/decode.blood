@@ -1,0 +1,442 @@
+/// Strict JSONL decoders for Claude Code and Codex. Bytes in, `Event` out.
+namespace hbiy
+
+@derive(Copy, Eq, Show)
+pub enum Source { Claude, Codex }
+
+/// A Claude response that may still get more lines.
+@derive(Copy)
+priv struct PendingCall { id: u64, at: u64, usage: Usage }
+
+/// Everything a line can change. `Copy`, so a line that turns out malformed is undone in one assignment.
+@derive(Copy)
+priv struct Now {
+    call: Option<PendingCall> = .None
+    family: Family = Family.Other
+    tools: u64 = 0
+    reads: u64 = 0
+    total: u64 = 0
+    child: bool = false
+    /// The first Codex header is the session's own. A fork repeats its parent's after it.
+    headed: bool = false
+    echo: u64 = 0
+    /// Fingerprint of the last working directory checked against the skip words.
+    place: u64 = 0
+    placed: bool = false
+    skipped: bool = false
+}
+
+/// Per-file decoding state. `skip` holds words from `skip_word`; a file whose working directory matches
+/// one is dropped whole.
+pub struct Decoder {
+    priv source: Source
+    priv skip: Vec<str>
+    priv now: Now
+}
+
+pub fn Decoder.new(source: Source, skip: Vec<str>) -> Decoder { Decoder { source, skip: skip.clone(), now: Now {} } }
+
+/// The file belongs to a project the user excluded.
+pub fn Decoder.skipped(d: Decoder) -> bool { d.now.skipped }
+
+/// With skip words set, a file that never names its working directory can't be cleared.
+pub fn Decoder.unplaced(d: Decoder) -> bool { !d.skip.is_empty() && !d.now.placed }
+
+/// One line, without its newline. True when it held something the report uses. A malformed line fails
+/// and changes nothing.
+pub fn Decoder.line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fails { std.json.Bad } {
+    if d.now.skipped { return false }
+    if !d.skip.is_empty() {
+        // A line that can't name its project must not mention an excluded one either.
+        let placed = try locate(mut d, line)
+        if placed is .Err(_) { d.now.skipped = matches_skip(line, d.skip) }
+        if d.now.skipped { return false }
+    }
+    let before = d.now
+    let keep = out.len()
+    let used = try decode(mut d, line, mut out)
+    if used is .Ok(u) { return u }
+    d.now = before
+    out.truncate(keep)
+    used?
+}
+
+priv fn decode(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fails { std.json.Bad } {
+    match d.source {
+        .Claude => claude_line(mut d, line, mut out)?,
+        .Codex => codex_line(mut d, line, mut out)?,
+    }
+}
+
+/// Emits the Claude call still waiting for its last line.
+pub fn Decoder.finish(mut d: Decoder, mut out: Vec<Event>) {
+    if d.now.call is .Some(p) { emit_call(mut d, p.at, p.usage, mut out) }
+    d.now.call = .None
+}
+
+priv fn emit_call(mut d: Decoder, at: u64, usage: Usage, mut out: Vec<Event>) {
+    let errand = d.now.tools > 0 && d.now.reads == d.now.tools
+    out.push(Event { at, signal: .Call { family: d.now.family, usage, errand } })
+    d.now.tools = 0
+    d.now.reads = 0
+}
+
+/// Lowercase with every separator turned into `-`, the way Claude Code names its project folders, so
+/// `my_client`, `my.client` and `my-client` are the same project.
+priv fn flatten(text: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for c in text {
+        let sep = c == '_' || c == '.' || c == '/' || c == ' ' || c == '\\'
+        out.push_byte(if sep { '-' } else if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    out
+}
+
+/// A `--skip` value in the form `matches_skip` wants. `.None` when it has no letter or digit to match.
+pub fn skip_word(text: str) -> Option<str> {
+    let flat = flatten(text)
+    let .Ok(word) = try flat.to_str() else { return .None }
+    if word.replace("-", "").is_empty() { .None } else { .Some(word) }
+}
+
+pub fn matches_skip(text: [u8], skip: Vec<str>) -> bool {
+    if skip.is_empty() { return false }
+    let flat = flatten(text)
+    for w in skip {
+        if std.bytes.find(flat, 0, flat.len(), w) < flat.len() { return true }
+    }
+    false
+}
+
+/// Finds the working directory of any record, whatever its type and whatever else is wrong with it.
+priv fn locate(mut d: Decoder, line: [u8]) fails { std.json.Bad } {
+    let c = std.json.Cursor.new(line)
+    if d.source is .Claude {
+        if c.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
+        return
+    }
+    let .Some(p) = c.opt_field("payload")? else { return }
+    if !(p.kind()? is .Object) { return }
+    if p.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
+    let .Some(item) = p.opt_field("item")? else { return }
+    if d.now.skipped || !(item.kind()? is .Object) { return }
+    if item.opt_field("cwd")? is .Some(cwd) { place(mut d, cwd)? }
+}
+
+/// Checks a working directory, decoded, once per distinct value.
+priv fn place(mut d: Decoder, cwd: std.json.Cursor) fails { std.json.Bad } {
+    if !(cwd.kind()? is .Str) { return }
+    let raw = cwd.as_str_raw()?
+    if raw.is_empty() || (d.now.placed && print1(raw) == d.now.place) { return }
+    d.now.placed = true
+    d.now.place = print1(raw)
+    d.now.skipped = matches_skip(cwd.as_str()?, d.skip)
+}
+
+priv fn print_of(a: [u8], b: [u8], c: [u8]) -> u64 {
+    let h = std.hash.WyHash.new(0)
+    h.update(a)
+    h.update(b"\x00")
+    h.update(b)
+    h.update(b"\x00")
+    h.update(c)
+    h.finish()
+}
+
+priv fn print1(a: [u8]) -> u64 { std.hash.wyhash(a, 0) }
+
+/// A string field's undecoded bytes, empty when absent.
+priv fn raw(c: std.json.Cursor, key: str) -> [u8] from { c } fails { std.json.Bad } { c.opt_str_raw(key)? ?? b"" }
+
+priv fn used_tool(mut d: Decoder, read: bool) {
+    d.now.tools += 1
+    if read { d.now.reads += 1 }
+}
+
+/// One whole message in the user's slot. Only a root thread with no harness envelope counts as a person,
+/// and an exact echo of the agent's last message is a question form, not a reply.
+priv fn user_text(mut d: Decoder, at: u64, text: [u8], machine: bool, mut out: Vec<Event>) {
+    d.finish(mut out)
+    if is_interrupt(text) {
+        out.push(Event { at, signal: .Interrupted })
+        return
+    }
+    let robot = machine || d.now.child || is_envelope(text) || print1(text) == d.now.echo
+    let voice: Voice = if robot { .Machine } else { .Human }
+    let reply: Reply = if robot { .MovesOn } else { reply_of(text) }
+    out.push(Event { at, signal: .Prompt { voice, reply } })
+}
+
+priv fn closing_text(mut d: Decoder, at: u64, text: [u8], mut out: Vec<Event>) {
+    d.now.echo = print1(text)
+    out.push(Event { at, signal: .Closing { claim: claims_done(text), family: d.now.family } })
+}
+
+priv fn compacted(mut d: Decoder, at: u64, mut out: Vec<Event>) {
+    d.finish(mut out)
+    out.push(Event { at, signal: .Compacted })
+}
+
+/// The text parts of one message, one per line. `.None` when it has no part a person could have written.
+priv fn message_text(content: std.json.Cursor) -> Option<str> fails { std.json.Bad } {
+    let kind = content.kind()?
+    if kind is .Str { return .Some(content.as_str()?) }
+    if !(kind is .Array) { return .None }
+    let text = ""
+    let any = false
+    let parts = content
+    while parts.next_elem()? is .Some(b) {
+        let part = raw(b, "type")?
+        if part.eq("image") { any = true }
+        if !(part.eq("text") || part.eq("Text")) { continue }
+        if !text.is_empty() { text.push("\n") }
+        text.push(b.str_or("text", "")?)
+        any = true
+    }
+    if any { .Some(text) } else { .None }
+}
+
+priv fn claude_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fails { std.json.Bad } {
+    let c = std.json.Cursor.new(line)
+    let assistant = false
+    let user = false
+    let meta = false
+    let summary = false
+    let machine = false
+    let at: u64 = 0
+    while c.next_field()? is .Some(f) {
+        let k = f.key_raw
+        if k.eq("type") {
+            let t = f.value.as_str_raw()?
+            assistant = t.eq("assistant")
+            user = t.eq("user")
+            if !assistant && !user { return false }
+        } else if k.eq("timestamp") {
+            at = epoch_seconds(f.value.as_str_raw()?)
+        } else if k.eq("isMeta") {
+            meta = f.value.as_bool()?
+        } else if k.eq("isCompactSummary") {
+            summary = f.value.as_bool()?
+        } else if k.eq("isSidechain") {
+            machine = machine || f.value.as_bool()?
+        } else if k.eq("origin") && f.value.kind()? is .Object {
+            let kind = raw(f.value, "kind")?
+            machine = machine || !(kind.is_empty() || kind.eq("human"))
+        }
+    }
+    if !assistant && !user { return false }
+    let .Some(m) = std.json.Cursor.new(line).opt_field("message")? else { return false }
+    if assistant {
+        claude_assistant(mut d, at, m, mut out)?
+    } else if summary {
+        compacted(mut d, at, mut out)
+    } else {
+        claude_user(mut d, at, m, meta, machine, mut out)?
+    }
+    true
+}
+
+priv fn claude_assistant(mut d: Decoder, at: u64, m: std.json.Cursor, mut out: Vec<Event>) fails { std.json.Bad } {
+    let id: u64 = 0
+    let family: Family = .Other
+    let synthetic = false
+    let ended = false
+    let usage: Option<Usage> = .None
+    let c = m
+    while c.next_field()? is .Some(f) {
+        let k = f.key_raw
+        if k.eq("id") {
+            id = print1(f.value.as_str_raw()?)
+        } else if k.eq("model") {
+            let name = f.value.as_str_raw()?
+            synthetic = name.starts_with("<")
+            family = family_of(name)
+        } else if k.eq("stop_reason") && f.value.kind()? is .Str {
+            ended = f.value.as_str_raw()?.eq("end_turn")
+        } else if k.eq("usage") && f.value.kind()? is .Object {
+            usage = .Some(Usage {
+                fresh: f.value.u64_or("input_tokens", 0)?,
+                written: f.value.u64_or("cache_creation_input_tokens", 0)?,
+                cached: f.value.u64_or("cache_read_input_tokens", 0)?,
+                output: f.value.u64_or("output_tokens", 0)?,
+            })
+        }
+    }
+    if synthetic { return }
+    // One API response spans several lines that repeat its id, with tool results in between. The last
+    // line that has usage has the final one. A line without an id is a response of its own.
+    let same = id != 0 && d.now.call is .Some(p) && p.id == id
+    if same {
+        if d.now.call is .Some(p) && usage is .Some(u) { d.now.call = .Some(PendingCall { usage: u, ..p }) }
+    } else {
+        d.finish(mut out)
+        d.now.family = family
+        d.now.call = .Some(PendingCall { id, at, usage: usage ?? Usage {} })
+    }
+    let .Some(blocks) = m.opt_field("content")? else { return }
+    if ended && message_text(blocks)? is .Some(text) { closing_text(mut d, at, text, mut out) }
+    if !(blocks.kind()? is .Array) { return }
+    while blocks.next_elem()? is .Some(b) {
+        if raw(b, "type")?.eq("tool_use") { claude_tool(mut d, at, b, mut out)? }
+    }
+}
+
+priv fn claude_tool(mut d: Decoder, at: u64, b: std.json.Cursor, mut out: Vec<Event>) fails { std.json.Bad } {
+    let name = raw(b, "name")?
+    let id = print1(raw(b, "id")?)
+    let .Some(input) = b.opt_field("input")? else { return }
+    let shell = name.eq("Bash")
+    let edit = name.eq("Edit") || name.eq("Write") || name.eq("MultiEdit")
+    let look = is_read_tool(name)
+    used_tool(mut d, look || (shell && is_read_command(input.str_or("command", "")?)))
+    let work: Work = if shell { .Shell } else if edit { .Edit } else if look { .Look } else { .Other }
+    out.push(Event { at, signal: .Act { id, print: print_of(name, input.raw()?, ""), work, family: d.now.family } })
+    if !edit { return }
+    let path = raw(input, "file_path")?
+    let before = raw(input, "old_string")?
+    let after = raw(input, "new_string")?
+    let swap = name.eq("Edit") && !before.is_empty() && !after.is_empty()
+    out.push(Event { at, signal: .Edit {
+        id,
+        file: print1(path),
+        forward: if swap { print_of(path, before, after) } else { 0 },
+        inverse: if swap { print_of(path, after, before) } else { 0 },
+    } })
+}
+
+priv fn claude_user(mut d: Decoder, at: u64, m: std.json.Cursor, meta: bool, machine: bool, mut out: Vec<Event>) fails { std.json.Bad } {
+    let .Some(content) = m.opt_field("content")? else { return }
+    if content.kind()? is .Array {
+        let blocks = content
+        while blocks.next_elem()? is .Some(b) {
+            if !raw(b, "type")?.eq("tool_result") { continue }
+            let id = print1(raw(b, "tool_use_id")?)
+            out.push(Event { at, signal: .Outcome { id, ok: !b.bool_or("is_error", false)? } })
+        }
+    }
+    if meta { return }
+    if message_text(content)? is .Some(text) { user_text(mut d, at, text, machine, mut out) }
+}
+
+priv fn codex_line(mut d: Decoder, line: [u8], mut out: Vec<Event>) -> bool fails { std.json.Bad } {
+    let c = std.json.Cursor.new(line)
+    let at: u64 = 0
+    let event = false
+    let context = false
+    let session = false
+    while c.next_field()? is .Some(f) {
+        let k = f.key_raw
+        if k.eq("timestamp") {
+            at = epoch_seconds(f.value.as_str_raw()?)
+        } else if k.eq("type") {
+            let t = f.value.as_str_raw()?
+            event = t.eq("event_msg")
+            context = t.eq("turn_context")
+            session = t.eq("session_meta")
+            if !event && !context && !session { return false }
+        }
+    }
+    let .Some(p) = std.json.Cursor.new(line).opt_field("payload")? else { return false }
+    if session || context {
+        if context { d.now.family = family_of(raw(p, "model")?) }
+        if session && !d.now.headed {
+            d.now.headed = true
+            d.now.child = raw(p, "thread_source")?.eq("subagent") || machine_source(p)?
+        }
+        return true
+    }
+    let kind = raw(p, "type")?
+    if kind.eq("item_completed") {
+        let .Some(item) = p.opt_field("item")? else { return false }
+        return codex_item(mut d, at, item, mut out)?
+    }
+    if kind.eq("token_count") {
+        codex_usage(mut d, at, p, mut out)?
+        return true
+    }
+    if !kind.eq("turn_aborted") { return false }
+    out.push(Event { at, signal: .Interrupted })
+    true
+}
+
+/// `codex exec` is a script or another agent talking, although it calls its thread source `user`. A
+/// subagent of an older build has `"source": {"subagent": ...}`.
+priv fn machine_source(meta: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let .Some(s) = meta.opt_field("source")? else { return false }
+    let kind = s.kind()?
+    kind is .Object || (kind is .Str && s.as_str_raw()?.eq("exec"))
+}
+
+/// `token_count` repeats when only the rate limits moved; the running total tells the two apart. Codex
+/// logs a response's tool calls before its usage, so the call is complete when this line arrives.
+priv fn codex_usage(mut d: Decoder, at: u64, p: std.json.Cursor, mut out: Vec<Event>) fails { std.json.Bad } {
+    let .Some(info) = p.opt_field("info")? else { return }
+    if !(info.kind()? is .Object) { return }
+    let total = info.field("total_token_usage")?.u64_or("total_tokens", 0)?
+    if total == d.now.total { return }
+    let last = info.field("last_token_usage")?
+    let input = last.u64_or("input_tokens", 0)?
+    let cached = std.num.min(last.u64_or("cached_input_tokens", 0)?, input)
+    let written = std.num.min(last.u64_or("cache_write_input_tokens", 0)?, input - cached)
+    let usage = Usage { fresh: input - cached - written, written, cached, output: last.u64_or("output_tokens", 0)? }
+    d.now.total = total
+    emit_call(mut d, at, usage, mut out)
+}
+
+/// False for an item this report has no use for.
+priv fn codex_item(mut d: Decoder, at: u64, item: std.json.Cursor, mut out: Vec<Event>) -> bool fails { std.json.Bad } {
+    let kind = raw(item, "type")?
+    if kind.eq("UserMessage") {
+        let .Some(content) = item.opt_field("content")? else { return false }
+        user_text(mut d, at, message_text(content)? ?? "", false, mut out)
+    } else if kind.eq("AgentMessage") {
+        // A message without a phase is read as final; only a named commentary phase is known not to be.
+        let phase = raw(item, "phase")?
+        if !(phase.is_empty() || phase.eq("final_answer")) { return true }
+        let .Some(content) = item.opt_field("content")? else { return false }
+        if message_text(content)? is .Some(text) { closing_text(mut d, at, text, mut out) }
+    } else if kind.eq("CommandExecution") {
+        let print = print_of(kind, item.field("command")?.raw()?, "")
+        codex_act(mut d, at, item, print, .Shell, reads_only(item)?, mut out)?
+    } else if kind.eq("McpToolCall") {
+        let arguments: [u8] = if item.opt_field("arguments")? is .Some(a) { a.raw()? } else { b"" }
+        let look = item.bool_or("readOnlyHint", false)?
+        codex_act(mut d, at, item, print_of(raw(item, "tool")?, arguments, "mcp"), .Other, look, mut out)?
+    } else if kind.eq("FileChange") {
+        let .Some(changes) = item.opt_field("changes")? else { return false }
+        codex_act(mut d, at, item, print_of(kind, changes.raw()?, ""), .Edit, false, mut out)?
+    } else if kind.eq("ContextCompaction") {
+        compacted(mut d, at, mut out)
+    } else {
+        return false
+    }
+    true
+}
+
+/// Codex logs a tool call once, when it ends.
+priv fn codex_act(mut d: Decoder, at: u64, item: std.json.Cursor, print: u64, work: Work, read: bool, mut out: Vec<Event>) fails { std.json.Bad } {
+    let id = print1(raw(item, "id")?)
+    used_tool(mut d, read)
+    out.push(Event { at, signal: .Act { id, print, work, family: d.now.family } })
+    if work is .Edit && item.opt_field("changes")? is .Some(all) && all.kind()? is .Object {
+        let changes = all
+        while changes.next_field()? is .Some(f) {
+            out.push(Event { at, signal: .Edit { id, file: print1(f.key_raw), forward: 0, inverse: 0 } })
+        }
+    }
+    let status = raw(item, "status")?
+    out.push(Event { at, signal: .Outcome { id, ok: !(status.eq("failed") || status.eq("declined")) } })
+}
+
+/// Codex classifies its own commands in `parsed_cmd`; every part has to be a lookup.
+priv fn reads_only(item: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let .Some(parts) = item.opt_field("parsed_cmd")? else { return false }
+    if !(parts.kind()? is .Array) { return false }
+    let any = false
+    while parts.next_elem()? is .Some(p) {
+        let kind = raw(p, "type")?
+        if !(kind.eq("read") || kind.eq("search") || kind.eq("list_files")) { return false }
+        any = true
+    }
+    any
+}

@@ -1,0 +1,158 @@
+/// One log in, one `Slice` out, and slices folded into reports. The CLI and the browser build share it.
+namespace hbiy
+
+/// What one file contributes.
+@derive(bind.Pack)
+pub struct Slice {
+    /// From `session_of`, so copies of one log count once.
+    pub session: u64
+    pub bytes: u64
+    pub lines: u64
+    pub used: u64
+    pub bad: u64
+    pub skipped: bool
+    pub unplaced: bool
+    pub unreadable: bool
+    pub before: Part
+    pub after: Part
+}
+
+pub struct Probe {
+    priv decoder: Decoder
+    priv session: Session
+    priv events: Vec<Event>
+    pub slice: Slice
+}
+
+pub fn Probe.new(source: Source, skip: Vec<str>, window: Window) -> Probe {
+    Probe {
+        decoder: Decoder.new(source, skip),
+        session: Session.new(window),
+        events: [],
+        slice: Slice {
+            session: 0, bytes: 0, lines: 0, used: 0, bad: 0, skipped: false, unplaced: false, unreadable: false,
+            before: Part.new(), after: Part.new(),
+        },
+    }
+}
+
+/// The user excluded this project, so the rest of the file needn't be read.
+pub fn Probe.done(p: Probe) -> bool { p.decoder.skipped() }
+
+/// One line, without its newline.
+pub fn Probe.line(mut p: Probe, text: [u8]) {
+    if text.is_empty() { return }
+    p.slice.lines += 1
+    let used = try p.decoder.line(text, mut p.events)
+    if used is .Ok(true) { p.slice.used += 1 }
+    if used is .Err(_) { p.slice.bad += 1 }
+    p.drain()
+}
+
+/// A line too long to hold, counted once.
+pub fn Probe.oversized(mut p: Probe) {
+    p.slice.lines += 1
+    p.slice.bad += 1
+}
+
+priv fn Probe.drain(mut p: Probe) {
+    for e in p.events { p.session.step(e) }
+    p.events.clear()
+}
+
+/// `open` means the log may still grow or couldn't be read to its end.
+pub fn Probe.finish(move p: Probe, open: bool) -> Slice {
+    p.slice.skipped = p.decoder.skipped()
+    p.slice.unplaced = !p.slice.skipped && p.decoder.unplaced()
+    if !p.slice.skipped && !p.slice.unplaced {
+        p.decoder.finish(mut p.events)
+        p.drain()
+        p.session.finish(open)
+        p.slice.before = std.mem.replace(mut p.session.before, Part.new())
+        p.slice.after = std.mem.replace(mut p.session.part, Part.new())
+    }
+    p.slice
+}
+
+/// A whole log held in memory.
+pub fn probe(source: Source, skip: Vec<str>, window: Window, log: [u8], open: bool, packed: bool = false) -> Slice {
+    let f = Feed.new(Probe.new(source, skip, window), packed)
+    let read = try f.push(log)
+    f.finish(open, read.is_err())
+}
+
+/// `before` is empty unless the window was split.
+@derive(Copy, Eq, Show)
+pub struct Findings { pub before: Report, pub after: Report }
+
+/// Where to find one slice per session: the copy with more bytes, or a skipped one if any copy was skipped, because
+/// a shorter path can hide the project the user left out. Session 0 is unknown and never a copy.
+priv fn distinct(slices: Vec<Slice>) -> Vec<u64> {
+    let seen: Map<u64, u64> = Map.new()
+    let out: Vec<u64> = []
+    for i in 0..slices.len() {
+        let id = slices[i].session
+        let known: Option<u64> = if id == 0 { .None } else { seen.lookup(id) }
+        if known is .Some(at) {
+            let old = slices[out[at]]
+            if !old.skipped && (slices[i].skipped || slices[i].bytes > old.bytes) { out[at] = i }
+        } else {
+            seen.insert(id, out.len())
+            out.push(i)
+        }
+    }
+    out
+}
+
+pub fn gather(slices: Vec<Slice>, cover: Coverage, days: u64) -> Findings {
+    let c = cover
+    let kept = distinct(slices)
+    for i in kept {
+        let s = slices[i]
+        if s.skipped { c.skipped += 1 }
+        if s.unplaced { c.unplaced += 1 }
+        if s.skipped || s.unplaced { continue }
+        c.files += 1
+        c.bytes += s.bytes
+        c.lines += s.lines
+        c.used_lines += s.used
+        c.bad_lines += s.bad
+        if s.unreadable { c.unreadable += 1 }
+        if s.lines > 0 && s.used == 0 { c.mute += 1 }
+    }
+    Findings { before: side(slices, kept, c, days, true), after: side(slices, kept, c, days, false) }
+}
+
+priv fn side(slices: Vec<Slice>, kept: Vec<u64>, coverage: Coverage, days: u64, before: bool) -> Report {
+    let r = Report {
+        coverage, days, tally: Tally {}, crowd: Crowd {}, rates: [Rate {}; 5], rows: [Row {}; 16],
+    }
+    for i in 0..FAMILIES.len() { r.rows[i] = Row { family: FAMILIES[i] } }
+    let beats: Vec<Beat> = []
+    let touches: Vec<Touch> = []
+    for agent in kept {
+        if before {
+            fold(mut r, slices[agent].before, agent, mut beats, mut touches)
+        } else {
+            fold(mut r, slices[agent].after, agent, mut beats, mut touches)
+        }
+    }
+    r.crowd = crowd_of(mut beats, mut touches)
+    r.rates[3] = r.crowd.clashes
+    r
+}
+
+priv fn fold(mut r: Report, p: Part, agent: u64, mut beats: Vec<Beat>, mut touches: Vec<Touch>) {
+    let t = p.tally
+    r.tally = r.tally.merge(t)
+    r.rates[0] = r.rates[0].merge(Rate.one(t.chases + t.pushbacks, t.answered))
+    r.rates[1] = r.rates[1].merge(Rate.one(t.fails, t.outcomes))
+    r.rates[2] = r.rates[2].merge(Rate.one(t.squeaks, t.calls))
+    r.rates[4] = r.rates[4].merge(Rate.one(t.frontier_errands, t.frontier_calls))
+    for row in p.rows {
+        let i = row.family.index()
+        r.rows[i] = r.rows[i].merge(row)
+    }
+    for b in p.beats { beats.push(Beat { agent, ..b }) }
+    for x in p.touches { touches.push(Touch { agent, ..x }) }
+}

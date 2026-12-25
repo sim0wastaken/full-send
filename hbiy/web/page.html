@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{POLICY}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>How bad is yours? Offline Claude Code and Codex log scanner</title>
+<meta name="description" content="Offline Claude Code and Codex log scanner written in the Blood programming language. Grades five agent habits, writes AGENTS.md rules, and checks before and after with zero uploads.">
+<meta property="og:title" content="How bad is yours?">
+<meta property="og:description" content="Offline Claude Code and Codex log scanner written in the Blood programming language. Grades five agent habits, writes AGENTS.md rules, and checks before and after with zero uploads.">
+<meta property="og:image" content="https://sim0wastaken.github.io/full-send/card.png">
+<meta property="og:url" content="https://sim0wastaken.github.io/full-send/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<style>{{STYLE}}</style>
+</head>
+<body data-state="idle">
+<main>
+  <header>
+    <h1>How bad is yours?</h1>
+    <p>Drop in your Claude Code and Codex logs to see which bad habits burn your tokens. You get a scorecard, rules for <code>AGENTS.md</code>, and a before-and-after check, with zero bytes uploaded.</p>
+  </header>
+
+  <section class="ask" aria-label="Your logs">
+    <div class="pick">
+      <label class="button">Pick Claude Code folder<input id="pick-claude" type="file" webkitdirectory multiple></label>
+      <p><code>~/.claude/projects</code> <button id="copy-claude" class="quiet">Copy path</button></p>
+    </div>
+    <div class="pick">
+      <label class="button">Pick Codex folder<input id="pick-codex" type="file" webkitdirectory multiple></label>
+      <p><code>~/.codex/sessions</code> <button id="copy-codex" class="quiet">Copy path</button></p>
+      <p><code>~/.codex/archived_sessions</code> <button id="copy-archive" class="quiet">Copy path</button></p>
+      <p><small>Two folders, same button. Picks add up; each session counts once.</small></p>
+    </div>
+    <div class="how">
+      <p>Those folders are hidden. On a Mac, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> in the picker and paste the path, or drag them onto this page.</p>
+      <p>Your browser may ask to “upload” the folder. Nothing leaves your machine. There is no server here.</p>
+    </div>
+    <div class="options">
+      <label>Skip projects <small>Comma-separated words to leave out</small><input id="skip" type="text" placeholder="client-a, private-repo" autocomplete="off" spellcheck="false"></label>
+      <label>Rule change date <small>Compares equal stretches before and after</small><input id="since" type="date"></label>
+    </div>
+  </section>
+  <p class="phone">Your agent logs live on your computer. Open this page there.</p>
+
+  <p id="status" role="status"></p>
+
+  <section class="verdict" aria-labelledby="verdict">
+    <h2 id="verdict" tabindex="-1"><span class="mine">This one is mine</span><span class="yours">This one is yours</span></h2>
+    <img id="card" src="{{CARD}}" width="1200" height="675" alt="Example card: pain 32 out of 100, higher is worse, grade C, Percussive maintenance. Hit it again. Maybe this time it compiles. A pixel-art yeti chases a skier down a slope above five habit bars: Thrash 37, Context tax 37, Overqualified 34, Fleet pileup 17, Premature victory 14. 4,706 agents, 113 at once, 41.3B tokens.">
+    <div class="yours actions">
+      <button id="copy-card">Copy card</button>
+      <button id="save-card">Save PNG</button>
+    </div>
+  </section>
+
+  <details class="yours"><summary>Full report</summary><pre id="report" tabindex="0"></pre></details>
+
+  <section class="fixes">
+    <h2>Rules that fix it</h2>
+    <p>Worst habit first. Paste one block into <code>AGENTS.md</code> or <code>CLAUDE.md</code>, come back in two weeks, and set the rule change date above to see if the number moved.</p>
+    <div id="rules"></div>
+    <div class="actions"><button id="save-rules">Download rules (.md)</button></div>
+  </section>
+  <template id="rule">
+    <article>
+      <h3></h3>
+      <p class="evidence"></p>
+      <pre tabindex="0"></pre>
+      <div class="actions"><button>Copy rule</button><p class="target"></p></div>
+    </article>
+  </template>
+
+  <section class="proof">
+    <h2>Don't trust me</h2>
+    <p><a href="" download="how-bad-is-yours.html">Save this page</a> (it's one file), kill your Wi-Fi and open it from disk. It works the same.</p>
+    <p>The log reader is a WebAssembly module with zero imports, so it can't touch a network, disk or clock. The page policy blocks fetches, forms and external scripts, though not clicked links or WebRTC, so offline is the honest check.</p>
+    <p>The card prints real counts from your logs. Look before you post.</p>
+  </section>
+
+  <footer>
+    <p>Written in <a href="https://blood-lang.org">the Blood programming language</a>, so the compiler refuses log text in the report. <a href="https://github.com/sim0wastaken/full-send/tree/main/hbiy">Source, CLI downloads, and what it gets wrong</a>.</p>
+  </footer>
+</main>
+<script type="application/octet-stream" id="engine">{{ENGINE}}</script>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

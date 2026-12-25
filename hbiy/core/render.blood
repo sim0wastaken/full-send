@@ -1,0 +1,141 @@
+/// Report to text: the terminal page, the before and after table and the paste-ready fix pack.
+namespace hbiy
+
+pub struct Paint { pub red: str, pub green: str, pub bold: str, pub dim: str, pub off: str }
+
+pub fn paint(color: bool) -> Paint {
+    if !color { return Paint { red: "", green: "", bold: "", dim: "", off: "" } }
+    Paint { red: "\x1b[38;5;196m", green: "\x1b[38;5;78m", bold: "\x1b[1m", dim: "\x1b[2m", off: "\x1b[0m" }
+}
+
+/// Axes from most to least painful, unknown ones last.
+pub fn ranked(v: Verdict) -> Vec<Axis> {
+    let out: Vec<Axis> = []
+    for a in AXES { out.push(a) }
+    out.sort_by { a, b => rank(v, b).cmp(rank(v, a)) }
+    out
+}
+
+priv fn rank(v: Verdict, a: Axis) -> u64 { if v.pain(a) is .Some(p) { p + 1 } else { 0 } }
+
+priv fn bar(pain: u64) -> str {
+    let out = ""
+    let full = (pain + 4) / 5
+    for i in 0..20 { out.push(if i < full { "█" } else { "░" }) }
+    out
+}
+
+pub fn pad(text: str, width: u64) -> str {
+    let out = text.clone()
+    for _ in std.num.min(text.len(), width)..width { out.push(" ") }
+    out
+}
+
+/// Right-aligned.
+pub fn left(text: str, width: u64) -> str {
+    let out = ""
+    for _ in std.num.min(text.len(), width)..width { out.push(" ") }
+    out.push(text)
+    out
+}
+
+/// "ALL TIME" or "LAST 14 DAYS"
+pub fn window_label(r: Report) -> str { if r.days == 0 { "all time" } else { "last ${count(r.days, "day")}" } }
+
+pub fn terminal(r: Report, color: bool) -> str {
+    let c = paint(color)
+    let v = judge(r)
+    let t = r.tally
+    let g = r.coverage
+    let out = "\n  ${c.bold}HOW BAD IS YOURS?${c.off}\n"
+    out.push("  ${c.dim}${gigabytes(g.bytes)} of agent logs, ${window_label(r)}, ${count(r.crowd.active_days, "active day")}. Read in ${seconds(g.elapsed_ms)}.${c.off}\n\n")
+    if v.score is .Some(score) {
+        let grade = v.grade() ?? .F
+        out.push("  ${c.red}${c.bold}PAIN $score/100${c.off} ${c.dim}(higher is worse)${c.off}  ${c.bold}GRADE ${grade.letter()}  ${archetype(v)}${c.off}\n")
+    } else {
+        out.push("  ${c.bold}${archetype(v)}${c.off}\n")
+    }
+    out.push("  ${tagline(v)}\n")
+    out.push("\n  ${c.dim}Fleet size, not scored: ${count(t.sessions, "agent")}, ${r.crowd.peak_agents} at once at the peak, ${count(t.usage.processed(), "token")}, ${short(r.crowd.peak_hour_tokens)} in the busiest hour.${c.off}\n")
+    for a in ranked(v) {
+        out.push("\n  ${c.bold}${pad(a.label(), 18)}${c.off} ")
+        if v.pain(a) is .Some(p) {
+            out.push("${c.red}${bar(p)}${c.off} $p\n")
+        } else {
+            out.push("${c.dim}not enough data${c.off}\n")
+            continue
+        }
+        for line in a.evidence(r) { out.push("  $line\n") }
+    }
+    if t.usage.processed() > 0 && v.score is .Some(_) {
+        out.push("\n  ${c.bold}Where tokens leaked${c.off} ${c.dim}(each call counted once; a ceiling in tokens, not money)${c.off}\n")
+        for w in waste(t) {
+            let (name, tokens) = w
+            out.push("  ${left(percent(tokens, t.usage.processed()), 6)}  ${pad(name, 34)}${left(short(tokens), 7)}\n")
+        }
+    }
+    out.push("\n  ${c.dim}Read ${count(g.files, "file")} and ${short(g.lines)} lines: ${short(g.used_lines)} held messages, tool results or usage, the rest is bookkeeping.${c.off}\n")
+    out.push(gaps(g, c))
+    out
+}
+
+/// What this report didn't read, and why. Empty when nothing is missing.
+priv fn gaps(g: Coverage, c: Paint) -> str {
+    let out = ""
+    if g.others > 0 { out.push("  ${c.dim}${count(g.others, "other file")} in those folders ${if g.others == 1 { "isn't a log" } else { "aren't logs" }} I know, so I didn't open ${if g.others == 1 { "it" } else { "them" }}.${c.off}\n") }
+    if g.bad_lines + g.unreadable + g.skipped + g.unplaced + g.mute > 0 {
+        out.push("  ${c.dim}Left out: ${count(g.bad_lines, "malformed line")}, ${count(g.skipped, "file")} you skipped, ${short(g.unplaced)} with no project to check against your skip words.${c.off}\n")
+        out.push("  ${c.dim}Trouble: ${count(g.unreadable, "file")} not readable to the end, ${short(g.mute)} with nothing recognisable inside.${c.off}\n")
+    }
+    out
+}
+
+/// The before and after table. It reports what moved and leaves the reason to the reader.
+pub fn diff(f: Findings, color: bool) -> str {
+    let c = paint(color)
+    let days = count(f.after.days, "day")
+    let out = "\n  ${c.bold}DID IT WORK?${c.off}\n  ${c.dim}$days before against $days after. Lower is better everywhere.${c.off}\n\n"
+    out.push("  ${c.dim}${pad("", 30)}${left("before", 24)}${left("after", 24)}${c.off}\n")
+    for a in AXES {
+        let old = f.before.rates[a.index()]
+        let new = f.after.rates[a.index()]
+        let s = shift(old, new)
+        let ink = if s is .Better { c.green.clone() } else if s is .Worse { c.red.clone() } else { c.dim.clone() }
+        out.push("  ${c.bold}${pad(a.measure(), 30)}${c.off}${left(share(old), 24)}${left(share(new), 24)}  $ink${s.word()}${c.off}\n")
+    }
+    let b = f.before.tally
+    let n = f.after.tally
+    out.push("\n  ${c.dim}Answered claims: ${short(b.answered)} of ${short(b.claims)} before, ${short(n.answered)} of ${short(n.claims)} after. Calls: ${short(b.calls)} before, ${short(n.calls)} after.${c.off}\n")
+    let g = f.after.coverage
+    out.push(gaps(g, c))
+    out.push("  ${c.dim}A change is only named when its 95% interval, widened for sessions that behave alike, excludes zero.${c.off}\n")
+    out.push("  ${c.dim}This shows what changed after the date. Models, tasks and your mood changed too.${c.off}\n")
+    out
+}
+
+pub fn share(r: Rate) -> str {
+    if r.thin() { return "${short(r.hits)} of ${short(r.of)}" }
+    "${percent(r.hits, r.of)} (${short(r.hits)} of ${short(r.of)})"
+}
+
+/// Axes under this are fine; rules nobody needs only grow the context tax.
+pub const WORTH_FIXING: u64 = 15
+
+pub fn fixes(r: Report) -> str {
+    let v = judge(r)
+    let out = "# Fix your fleet\n\nWorst habit first. Paste one block into `AGENTS.md` or `CLAUDE.md`, commit it, and test it before adding another. Every number below comes from your own logs.\n"
+    let any = false
+    for a in ranked(v) {
+        let pain = v.pain(a) ?? 0
+        if pain < WORTH_FIXING { continue }
+        any = true
+        out.push("\n## ${a.fix_title()}\n\n")
+        for line in a.evidence(r) { out.push("> $line\n") }
+        out.push("\n```md\n")
+        for rule in a.rules() { out.push("- $rule\n") }
+        out.push("```\n\n${a.target(r)}\n")
+    }
+    if !any { out.push("\nNothing crossed the threshold. Leave your rules alone.\n") }
+    out.push("\n## Check that it worked\n\nTwo weeks after committing the rule, compare equal stretches before and after that date:\n\n- **On the web page:** drop your logs back in and set \"Rule change date\" to the commit date.\n- **In the terminal:** run `hbiy --since-rules .` inside the repo where you committed the rule.\n\nIf the habit got worse, rewrite or remove the rule. If it is too close to call, give it more time or more sessions. If it got better, keep it.\n")
+    out
+}

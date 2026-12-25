@@ -1,0 +1,7 @@
+.blood/
+/hbiy
+*.wasm
+hbiy-card.*
+hbiy-delta.*
+hbiy-fixes.md
+__pycache__/
