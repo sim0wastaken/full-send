@@ -2,12 +2,13 @@
 /// there is no `git` process and no permission to start one.
 namespace hbiy.cli
 
-const RULES: [str; 2] = ["AGENTS.md", "CLAUDE.md"]
+const RULES: [str; 4] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "GLOBAL.md"]
 /// Mainline commits looked at before giving up.
 const REACH: u64 = 100_000
 
-/// Commit time of the newest mainline commit that changed `AGENTS.md` or `CLAUDE.md` at the top of the
-/// repository around `dir`. A merge counts when it landed. `.None` when neither file was ever committed.
+/// Commit time of the newest mainline commit that changed a standard agent rule file (`AGENTS.md`,
+/// `CLAUDE.md`, `GEMINI.md`, `GLOBAL.md`, or `policy/GLOBAL.md`) in the repository around `dir`.
+/// A merge counts when it landed. `.None` when none of those files was ever committed.
 pub fn rules_changed(dir: str) -> Option<u64> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
     let repo = git.open(dir)?
     let store = git.object.Store.open(repo)?
@@ -15,7 +16,7 @@ pub fn rules_changed(dir: str) -> Option<u64> needs { std.sys.Fs } fails { git.E
     let commit = store.read_commit(head)?
     let now = rule_blobs(mut store, commit.tree)?
     for _ in 0..REACH {
-        let known = now[0] is .Some(_) || now[1] is .Some(_)
+        let known = has_any(now)
         let landed = std.num.max(commit.committer.timestamp, 0).to_u64()
         let .Some(up) = commit.parents.get_cloned(0) else { return if known { .Some(landed) } else { .None } }
         if store.is_shallow(up) { return .None }
@@ -28,11 +29,24 @@ pub fn rules_changed(dir: str) -> Option<u64> needs { std.sys.Fs } fails { git.E
     .None
 }
 
-priv fn rule_blobs(mut store: git.object.Store, tree: git.Oid) -> [Option<git.Oid>; 2] needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+priv fn has_any(blobs: [Option<git.Oid>; 5]) -> bool {
+    for b in blobs {
+        if b is .Some(_) { return true }
+    }
+    false
+}
+
+priv fn rule_blobs(mut store: git.object.Store, tree: git.Oid) -> [Option<git.Oid>; 5] needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
     let t = store.read_tree(tree)?
-    let out: [Option<git.Oid>; 2] = [.None, .None]
+    let out: [Option<git.Oid>; 5] = [.None, .None, .None, .None, .None]
     for i in 0..RULES.len() {
         if t.find(RULES[i]) is .Some(e) { out[i] = .Some(e.oid) }
+    }
+    if t.find("policy") is .Some(dir) {
+        let sub_tree: Option<git.object.Tree> = try store.read_tree(dir.oid)
+        if sub_tree is .Some(sub) {
+            if sub.find("GLOBAL.md") is .Some(e) { out[4] = .Some(e.oid) }
+        }
     }
     out
 }

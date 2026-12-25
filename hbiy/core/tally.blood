@@ -5,6 +5,7 @@ namespace hbiy
 pub struct Tally {
     pub sessions: u64 = 0
     pub threads: u64 = 0
+    pub auto_sessions: u64 = 0
     pub human_prompts: u64 = 0
     pub machine_prompts: u64 = 0
     pub closings: u64 = 0
@@ -22,6 +23,10 @@ pub struct Tally {
     pub spirals: u64 = 0
     pub longest_spiral: u64 = 0
     pub retries: u64 = 0
+    pub gate_runs: u64 = 0
+    pub gate_fails: u64 = 0
+    pub gate_repeats: u64 = 0
+    pub polls: u64 = 0
     pub edits: u64 = 0
     pub reverts: u64 = 0
     pub files: u64 = 0
@@ -55,6 +60,7 @@ pub fn Tally.merge(a: Tally, b: Tally) -> Tally {
     Tally {
         sessions: a.sessions + b.sessions,
         threads: a.threads + b.threads,
+        auto_sessions: a.auto_sessions + b.auto_sessions,
         human_prompts: a.human_prompts + b.human_prompts,
         machine_prompts: a.machine_prompts + b.machine_prompts,
         closings: a.closings + b.closings,
@@ -72,6 +78,10 @@ pub fn Tally.merge(a: Tally, b: Tally) -> Tally {
         spirals: a.spirals + b.spirals,
         longest_spiral: std.num.max(a.longest_spiral, b.longest_spiral),
         retries: a.retries + b.retries,
+        gate_runs: a.gate_runs + b.gate_runs,
+        gate_fails: a.gate_fails + b.gate_fails,
+        gate_repeats: a.gate_repeats + b.gate_repeats,
+        polls: a.polls + b.polls,
         edits: a.edits + b.edits,
         reverts: a.reverts + b.reverts,
         files: a.files + b.files,

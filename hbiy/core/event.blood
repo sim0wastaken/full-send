@@ -1,6 +1,6 @@
 /// The privacy boundary. Decoders turn log lines into `Event`; nothing downstream sees the line.
 /// Every type here derives `Copy`, which the compiler refuses for anything owning text or a buffer, so
-/// no prompt, path or secret can be carried along. A number can still encode one: `Act.print`, `Act.id`
+/// no prompt, path or secret can be carried along. A number can still encode one: `Act.print`, `Act.cmd_print`, `Act.id`
 /// and `Edit.*` are 64-bit fingerprints. Keeping those out of a report is checked by tests, not types.
 namespace hbiy
 
@@ -27,6 +27,9 @@ pub fn Usage.context(u: Usage) -> u64 { u.fresh.saturating_add(u.written).satura
 
 pub fn Usage.processed(u: Usage) -> u64 { u.context().saturating_add(u.output) }
 
+/// Fresh input, cache writes and output. Cached reads can also incur charges.
+pub fn Usage.billable(u: Usage) -> u64 { u.fresh.saturating_add(u.written).saturating_add(u.output) }
+
 pub fn Usage.plus(a: Usage, b: Usage) -> Usage {
     Usage {
         fresh: a.fresh.saturating_add(b.fresh),
@@ -43,7 +46,7 @@ pub enum Signal {
     Prompt { voice: Voice, reply: Reply }
     Closing { claim: bool, family: Family }
     Call { family: Family, usage: Usage, errand: bool }
-    Act { id: u64, print: u64, work: Work, family: Family }
+    Act { id: u64, print: u64, cmd_print: u64, work: Work, family: Family, gate: bool, poll: bool }
     Edit { id: u64, file: u64, forward: u64, inverse: u64 }
     Outcome { id: u64, ok: bool }
     Interrupted

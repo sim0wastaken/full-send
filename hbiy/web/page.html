@@ -39,6 +39,16 @@
       <p>Your browser may ask to “upload” the folder. Nothing leaves your machine. There is no server here.</p>
     </div>
     <div class="options">
+      <label>
+        <span id="days-label">Time window</span>
+        <small id="days-hint">All logs or a recent stretch</small>
+        <select id="days">
+          <option value="0">All time</option>
+          <option value="14">Last 14 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+        </select>
+      </label>
       <label>Skip projects <small>Comma-separated words to leave out</small><input id="skip" type="text" placeholder="client-a, private-repo" autocomplete="off" spellcheck="false"></label>
       <label>Rule change date <small>Compares equal stretches before and after</small><input id="since" type="date"></label>
     </div>
@@ -54,6 +64,7 @@
     <div class="yours actions">
       <button id="copy-card">Copy card</button>
       <button id="save-card">Save PNG</button>
+      <button id="copy-report">Copy report</button>
     </div>
   </section>
 
@@ -61,7 +72,7 @@
 
   <section class="fixes">
     <h2>Rules that fix it</h2>
-    <p>Worst habit first. Paste one block into <code>AGENTS.md</code> or <code>CLAUDE.md</code>, come back in two weeks, and set the rule change date above to see if the number moved.</p>
+    <p>Worst habit first, tailored to what actually fired in your logs. Paste one block into <code>AGENTS.md</code>, <code>CLAUDE.md</code> or <code>GLOBAL.md</code>, come back in two weeks, and set the rule change date above to see if the number moved.</p>
     <div id="rules"></div>
     <div class="actions"><button id="save-rules">Download rules (.md)</button></div>
   </section>

@@ -67,6 +67,7 @@ const bytes = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : 
 function page(source: string): void {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
   const status = $('status')
+  const days = $<HTMLSelectElement>('days')
   const skip = $<HTMLInputElement>('skip')
   const since = $<HTMLInputElement>('since')
   const card = $<HTMLImageElement>('card')
@@ -82,6 +83,7 @@ function page(source: string): void {
   let crew: Worker[] = []
   let run = 0
   let picture = new Blob()
+  let reportText = ''
   let rules = ''
   let name = 'hbiy-card'
 
@@ -120,14 +122,15 @@ function page(source: string): void {
     crew = []
     document.body.dataset.state = 'reading'
     let lap = performance.now()
+    const windowDays = Number(days.value) || 0
     const split = since.value ? Date.parse(since.value) / 1000 : 0
     const words = skip.value.split(',').join('\n')
-    if (asked !== `${split} ${words}`) {
-      asked = `${split} ${words}`
+    if (asked !== `${windowDays} ${split} ${words}`) {
+      asked = `${windowDays} ${split} ${words}`
       now = Math.floor(Date.now() / 1000)
       known.clear()
     }
-    const frame: Frame = { days: 0, split, now }
+    const frame: Frame = { days: windowDays, split, now }
     const wasm = await module
     if (run !== mine) return
     try {
@@ -216,7 +219,8 @@ function page(source: string): void {
     card.src = URL.createObjectURL(picture)
     card.alt = new DOMParser().parseFromString(r.card, 'image/svg+xml').querySelector('desc')?.textContent ?? ''
     name = comparing ? 'hbiy-delta' : 'hbiy-card'
-    $('report').textContent = r.text.trim()
+    reportText = r.text.trim()
+    $('report').textContent = reportText
     if (!comparing) {
       rules = r.fixes
       $('rules').replaceChildren(...[...rules.matchAll(/^## (.+)\n\n((?:> .+\n)+)\n```md\n([^]+?)```\n\n(.+)/gm)].map(rule))
@@ -274,6 +278,7 @@ function page(source: string): void {
 
   const plain = (text: string) => new ClipboardItem({ 'text/plain': text })
   onCopy($('copy-card'), () => new ClipboardItem({ 'image/png': picture }))
+  onCopy($('copy-report'), () => plain(reportText))
   onCopy($('copy-claude'), () => plain('~/.claude/projects'))
   onCopy($('copy-codex'), () => plain('~/.codex/sessions'))
   onCopy($('copy-archive'), () => plain('~/.codex/archived_sessions'))
@@ -288,8 +293,24 @@ function page(source: string): void {
     })
   }
   const again = () => void (jobs.size > 0 && judge())
+  days.addEventListener('change', again)
   skip.addEventListener('change', again)
-  since.addEventListener('change', again)
+  const label = $('days-label')
+  const hint = $('days-hint')
+  const defaults = { label: label.textContent, hint: hint.textContent, options: [...days.options].map((o) => o.text) }
+  function labelWindow(): void {
+    label.textContent = since.value ? 'Compare stretch' : defaults.label
+    hint.textContent = since.value ? 'Max days on each side of the date' : defaults.hint
+    for (const option of days.options) {
+      const each = option.value === '0' ? 'Default (up to 14 days each side)' : `Up to ${option.value} days each side`
+      option.text = since.value ? each : defaults.options[option.index] ?? ''
+    }
+  }
+  labelWindow()
+  since.addEventListener('change', () => {
+    labelWindow()
+    again()
+  })
   since.max = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
 
   document.addEventListener('dragover', (e) => e.preventDefault())

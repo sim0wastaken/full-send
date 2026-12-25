@@ -288,9 +288,13 @@ priv fn claude_tool(mut d: Decoder, at: u64, b: std.json.Cursor, mut out: Vec<Ev
     let shell = name.eq("Bash")
     let edit = name.eq("Edit") || name.eq("Write") || name.eq("MultiEdit")
     let look = is_read_tool(name)
-    used_tool(mut d, look || (shell && is_read_command(input.str_or("command", "")?)))
+    let cmd = if shell { input.str_or("command", "")? } else { "" }
+    let read_shell = shell && is_read_command(cmd)
+    let checks = if shell && !read_shell { shell_checks(cmd) } else { Checks {} }
+    let cmd_print = if checks.gate { print1(cmd) } else { 0 }
+    used_tool(mut d, look || read_shell)
     let work: Work = if shell { .Shell } else if edit { .Edit } else if look { .Look } else { .Other }
-    out.push(Event { at, signal: .Act { id, print: print_of(name, input.raw()?, ""), work, family: d.now.family } })
+    out.push(Event { at, signal: .Act { id, print: print_of(name, input.raw()?, ""), cmd_print, work, family: d.now.family, gate: checks.gate, poll: checks.poll } })
     if !edit { return }
     let path = raw(input, "file_path")?
     let before = raw(input, "old_string")?
@@ -396,15 +400,17 @@ priv fn codex_item(mut d: Decoder, at: u64, item: std.json.Cursor, mut out: Vec<
         let .Some(content) = item.opt_field("content")? else { return false }
         if message_text(content)? is .Some(text) { closing_text(mut d, at, text, mut out) }
     } else if kind.eq("CommandExecution") {
-        let print = print_of(kind, item.field("command")?.raw()?, "")
-        codex_act(mut d, at, item, print, .Shell, reads_only(item)?, mut out)?
+        let cmd = item.field("command")?
+        let read = reads_only(item)?
+        let checks = if read { Checks {} } else { codex_checks(cmd)? }
+        codex_act(mut d, at, item, print_of(kind, cmd.raw()?, ""), .Shell, read, checks, mut out)?
     } else if kind.eq("McpToolCall") {
         let arguments: [u8] = if item.opt_field("arguments")? is .Some(a) { a.raw()? } else { b"" }
         let look = item.bool_or("readOnlyHint", false)?
-        codex_act(mut d, at, item, print_of(raw(item, "tool")?, arguments, "mcp"), .Other, look, mut out)?
+        codex_act(mut d, at, item, print_of(raw(item, "tool")?, arguments, "mcp"), .Other, look, Checks {}, mut out)?
     } else if kind.eq("FileChange") {
         let .Some(changes) = item.opt_field("changes")? else { return false }
-        codex_act(mut d, at, item, print_of(kind, changes.raw()?, ""), .Edit, false, mut out)?
+        codex_act(mut d, at, item, print_of(kind, changes.raw()?, ""), .Edit, false, Checks {}, mut out)?
     } else if kind.eq("ContextCompaction") {
         compacted(mut d, at, mut out)
     } else {
@@ -413,11 +419,21 @@ priv fn codex_item(mut d: Decoder, at: u64, item: std.json.Cursor, mut out: Vec<
     true
 }
 
+priv fn codex_checks(cmd: std.json.Cursor) -> Checks fails { std.json.Bad } {
+    let kind = cmd.kind()?
+    if kind is .Str { return shell_checks(cmd.as_str()?) }
+    if !(kind is .Array) { return Checks {} }
+    let args: Vec<str> = []
+    let parts = cmd
+    while parts.next_elem()? is .Some(el) { args.push(el.as_str()?) }
+    argv_checks(args)
+}
+
 /// Codex logs a tool call once, when it ends.
-priv fn codex_act(mut d: Decoder, at: u64, item: std.json.Cursor, print: u64, work: Work, read: bool, mut out: Vec<Event>) fails { std.json.Bad } {
+priv fn codex_act(mut d: Decoder, at: u64, item: std.json.Cursor, print: u64, work: Work, read: bool, checks: Checks, mut out: Vec<Event>) fails { std.json.Bad } {
     let id = print1(raw(item, "id")?)
     used_tool(mut d, read)
-    out.push(Event { at, signal: .Act { id, print, work, family: d.now.family } })
+    out.push(Event { at, signal: .Act { id, print, cmd_print: print, work, family: d.now.family, gate: checks.gate, poll: checks.poll } })
     if work is .Edit && item.opt_field("changes")? is .Some(all) && all.kind()? is .Object {
         let changes = all
         while changes.next_field()? is .Some(f) {

@@ -17,7 +17,8 @@ A second machine can build another branch. It cannot give two releases exclusive
 - Use a single checkout for a small fix. Let a read-only reviewer inspect its diff without editing it.
 - Create an isolated worktree for an independent change. State the base revision, owned paths and shared contracts. Uncommitted parent edits do not follow a new worktree.
 - Use another computer for a real constraint. Confirm the remote identity, code revision, credentials, runtime, device and disk capacity. Transfer context through supported handoff tools. Do not copy a running session database.
-- Use completion notifications for long tasks. Cancel obsolete work before starting replacements. Do not repeatedly run expensive checks against an unchanged candidate.
+- Use completion notifications for long tasks. Cancel obsolete work before starting replacements. Never burn tool calls on `sleep` or `--watch` polling loops, and do not repeatedly run identical checks against an unchanged tree.
+- Tie verification to the exact commit being shipped and pin the verified head SHA on merge (`--match-head-commit`). Use the staged workflow skills in [skills/](../skills/) (`file-pr`, `full-stop`, `full-send`, `council`, `sol-loop`, `modernize`, `takeover`, `catch-up`, `leaving-pr-comments`) to keep delivery and review boundaries explicit.
 
 ## Garden the workflow
 

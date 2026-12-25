@@ -230,6 +230,84 @@ test "model names map to public families and nothing else" {
     }
 }
 
+test "Claude gate repeats ignore descriptions but blind retries compare the full input" {
+    let a = "\"command\":\"pnpm test\",\"description\":\"first run\""
+    let b = "\"command\":\"pnpm test\",\"description\":\"verify again\""
+    let r = claude([
+        tool("1", "Bash", a), result("1", true), tool("2", "Bash", b), result("2", true), tool("3", "Bash", b),
+    ])
+    assert r.tally.gate_runs == 3 && r.tally.gate_repeats == 2 && r.tally.retries == 1
+}
+
+test "a gate failure belongs to the stretch where the command ran" {
+    let split = hbiy.epoch_seconds("2026-12-02T00:00:00Z")
+    let failed = result("1", true).replace("2026-12-01T10:00:00Z", "2026-12-02T00:00:00Z")
+    let log = std.text.join([tool("1", "Bash", "\"command\":\"blood check\""), failed], "\n")
+    let s = hbiy.probe(.Claude, [], hbiy.Window { split }, log, false)
+    assert s.before.tally.gate_runs == 1 && s.before.tally.gate_fails == 1 && s.before.tally.outcomes == 0
+    assert s.after.tally.gate_runs == 0 && s.after.tally.gate_fails == 0 && s.after.tally.fails == 1
+}
+
+test "a prompt without calls cannot cancel another session without prompts" {
+    let only_prompt = hbiy.probe(.Claude, [], hbiy.Window {}, says("go"), false)
+    let only_call = hbiy.probe(.Claude, [], hbiy.Window {}, call("1", ""), false)
+    let both = hbiy.probe(.Claude, [], hbiy.Window {}, std.text.join([says("go"), call("2", "")], "\n"), false)
+    let r = hbiy.gather([only_prompt, only_call, both], hbiy.Coverage {}, 0).after
+    assert r.tally.sessions == 2 && r.tally.threads == 2 && r.tally.auto_sessions == 1
+    assert hbiy.json_report(r).contains("\"sessions_without_human_prompts\":1")
+    assert hbiy.terminal(r, false).contains("session without human prompts")
+}
+
+test "gate commands track identical repeats without edits, and long polling commands are counted" {
+    for c in ["pnpm test", "FOO=1 npx vitest run", "env CI=true ./node_modules/.bin/vitest run", "cd app && npm run build", "rtk pnpm lint", "cargo test --workspace", "blood check && blood test", "tsc --noEmit"] {
+        assert hbiy.is_gate_command(c)
+    }
+    for c in ["ls -la", "echo contest", "npm install vitest", "echo 'x && pnpm test'", "echo ok # ; pytest", "git status", "cat README.md", "gh pr checks 42"] {
+        assert !hbiy.is_gate_command(c)
+    }
+    for c in ["sleep 30", "sleep 10s && gh pr checks", "sleep 2m", "gh pr checks --watch", "gh pr checks 42 --watch", "gh pr checks --required --watch", "gh run watch 123"] {
+        assert hbiy.is_poll_command(c)
+    }
+    for c in ["sleep 2", "echo sleep mode", "echo 'sleep 30'", "sleep 0m", "echo 'x; sleep 30'", "git log --grep=watch", "pnpm test"] {
+        assert !hbiy.is_poll_command(c)
+    }
+    let wrapped = item("\"type\":\"CommandExecution\",\"command\":[\"/bin/zsh\",\"-lc\",\"pnpm test && gh pr checks 42 --watch\"]")
+    let quoted = item("\"type\":\"CommandExecution\",\"command\":[\"echo\",\"example; sleep 30; pytest\"]")
+    let flags = codex([wrapped, quoted]).tally
+    assert flags.gate_runs == 1 && flags.polls == 1
+    let test_run = "\"type\":\"CommandExecution\",\"command\":[\"pnpm\",\"test\"]"
+    let lint_run = "\"type\":\"CommandExecution\",\"command\":[\"pnpm\",\"lint\"]"
+    let edit = "\"type\":\"FileChange\",\"id\":\"e\",\"status\":\"completed\",\"changes\":{\"/a.ts\":{}}"
+    let poll = "\"type\":\"CommandExecution\",\"command\":[\"sleep\",\"30\"]"
+    let r = codex([
+        item("$test_run,\"id\":\"1\",\"status\":\"failed\""),
+        item("$lint_run,\"id\":\"2\",\"status\":\"completed\""),
+        item("$test_run,\"id\":\"3\",\"status\":\"completed\""),
+        item(edit),
+        item("$test_run,\"id\":\"4\",\"status\":\"completed\""),
+        item("$poll,\"id\":\"5\",\"status\":\"completed\""),
+    ])
+    assert r.tally.gate_runs == 4 && r.tally.gate_fails == 1 && r.tally.gate_repeats == 1 && r.tally.polls == 1
+}
+
+test "tailored fixes only emit cold-switch rules when model switches happened" {
+    let r = hbiy.Report {
+        coverage: hbiy.Coverage {}, days: 0,
+        tally: hbiy.Tally { calls: 200, whales: 100, squeaks: 80, cold_switch: 0, cold_idle: 0 },
+        crowd: hbiy.Crowd {},
+        rates: [hbiy.Rate {}, hbiy.Rate {}, hbiy.Rate.one(80, 200), hbiy.Rate {}, hbiy.Rate {}],
+        rows: [hbiy.Row {}; 16],
+    }
+    let no_switch = hbiy.fixes(r)
+    assert no_switch.contains("Compact or hand off") && !no_switch.contains("Switching models mid-thread")
+    r.tally.cold_switch = 10
+    assert hbiy.fixes(r).contains("Switching models mid-thread")
+    r.tally.gate_repeats = 12
+    r.tally.polls = 6
+    let wf = hbiy.fixes(r)
+    assert wf.contains("## Cut redundant checks and polling") && wf.contains("sleep or --watch")
+}
+
 test "timestamps" {
     assert hbiy.epoch_seconds("1970-01-01T00:00:00.000Z") == 0
     assert hbiy.epoch_seconds("2026-12-25T14:23:05.123Z") == 1_798_208_585

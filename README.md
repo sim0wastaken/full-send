@@ -98,7 +98,7 @@ I took a lot from Theo and the way the T3 Code repo handles engineering. My favo
 |:--|:--|
 | My model picker, plugin lists and the three machines' conflicting defaults | [Settings I actually ran](reference/setup.md) |
 | The six one-way links, phone pairing, startup and a script that checks a real peer read | [Fleet](guides/01-fleet.md) |
-| Astra by default, Neon for speed and copy, Opus and Fable for implementation and second opinions | [Agent files](guides/02-agents.md) · [Session records](sessions/07-routing.md) |
+| Astra by default, Neon for speed and copy, Helium for fast lookups, Opus 5.6 and Fable for implementation and second opinions | [Agent files](guides/02-agents.md) · [Nine workflow skills](skills/) · [Session records](sessions/07-routing.md) |
 | My alternative to three agents keeping three different memories | [Blank Obsidian vault, nine skills and write guards](guides/03-vault.md) |
 | Who gets to touch staging, what counts as shipped and how to prove it | [Release rules](guides/04-shipping.md) · [Verification](guides/06-verification.md) |
 
@@ -113,7 +113,7 @@ python3 tools/verify.py
 python3 tools/stage.py ../fleet-demo
 ```
 
-Open `../fleet-demo/global/`. You'll find **AGENTS.md**, **CLAUDE.md** and **GEMINI.md** rendered from [one policy](policy/GLOBAL.md). The other folders hold project instructions, example settings and an empty vault. The generator refuses to overwrite a folder. It leaves your live configuration alone.
+Open `../fleet-demo/global/`. You'll find **AGENTS.md**, **CLAUDE.md**, **GEMINI.md**, and the nine workflow skills (`skills/`) rendered from [one policy](policy/GLOBAL.md). The other folders hold project instructions, example settings (`claude.json` keeps 365 days of transcripts via `cleanupPeriodDays: 365`) and an empty vault. The generator refuses to overwrite a folder. It leaves your live configuration alone.
 
 The aggressive permissions in [reference/](reference/) stay out of the generator. Somebody yelling “push everything everywhere” is a terrible permissions system.
 
@@ -127,11 +127,13 @@ If it was “open it on your phone,” put that in the acceptance test. If it wa
 
 > opus xhigh for reading a website? wtf are you doing with my tokens
 
-`hbiy` automates that audit across your Claude Code and Codex log folders (`~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions`). Open [**the page**](https://sim0wastaken.github.io/full-send/) (one offline file, works with Wi-Fi off) and drop them in, or grab the native CLI from [release `hbiy-v0.1.0`](https://github.com/sim0wastaken/full-send/releases/tag/hbiy-v0.1.0) ([source and full numbers](hbiy/README.md)).
+`hbiy` automates that audit across your Claude Code and Codex log folders (`~/.claude/projects`, `~/.codex/sessions`, and `~/.codex/archived_sessions`). Open [**the page**](https://sim0wastaken.github.io/full-send/) (one offline file, works with Wi-Fi off, with time-window filtering and one-click copying for reports and rules) and drop them in, or grab the native CLI from [GitHub Releases](https://github.com/sim0wastaken/full-send/releases) ([source and full numbers](hbiy/README.md)).
 
-It's written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026) so the compiler refuses to build if log text can be stored in the report, and one engine builds both the native CLI and the offline page. Every pull request that touches it runs 20 planted bugs: 4 stopped by the compiler, 16 caught by tests.
+It's written in [the Blood programming language](https://blood-lang.org) (from the team behind OpenCode, public since 22 December 2026) so the compiler refuses to build if log text can be stored in the report, and one engine builds both the native CLI and the offline page. Every pull request that touches it runs 22 planted bugs: 4 stopped by the compiler, 18 caught by tests.
 
-On my 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”** A rough grade doesn't mean you're a bad engineer: the criteria in [`hbiy/core/verdict.blood`](hbiy/core/verdict.blood) are brutal on purpose (half the score is your worst habit, and failed calls cost points above 1 in 100), and trying big, useful things wastes some tokens. Pain runs 0 (clean) to 100 (awful), grading habits in the logs so you can cut avoidable waste and beat your own number.
+Beyond the five headline axes, `hbiy` breaks down failures by tool kind (shell, edit, look, other/MCP), flags repeated check or build commands without a recorded edit, sleeps of at least 10 seconds and GitHub CLI watch commands, counts cached reads separately from fresh input, cache writes and output, tailors rules to the measurements, exports zero-PII `--json` for scripts and agents, and compares before/after around `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GLOBAL.md`, or `policy/GLOBAL.md` with `--since-rules`.
+
+In my baseline run on 12.4 GB of logs, it finished in under a second on my laptop and gave me **32/100, grade C, “Percussive maintenance.”** A rough grade doesn't mean you're a bad engineer: the criteria in [`hbiy/core/verdict.blood`](hbiy/core/verdict.blood) are brutal on purpose (half the score is your worst habit, and failed calls cost points above 1 in 100), and trying big, useful things wastes some tokens. Pain runs 0 (clean) to 100 (awful), grading habits in the logs so you can cut avoidable waste and beat your own number.
 
 Up to a quarter of my tokens went to four habits. Some of those calls may have been needed, so that quarter is a ceiling, and cached context costs less, so it isn't a share of my bill. My favorite receipt buried in there: one agent sent 511 different requests to the same tool in 26 seconds while every reply told it to wait 60 seconds.
 
